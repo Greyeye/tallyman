@@ -1,4 +1,6 @@
-// Package git keeps a read-only bare mirror of the GitOps repo with go-git.
+// Package git keeps a read-only bare mirror of the GitOps repo with go-git v6.
+// It supports SHA-1 and SHA-256 repositories; the format is read from the
+// remote the first time the mirror is created.
 package git
 
 import (
@@ -8,10 +10,13 @@ import (
 	"io"
 	"sync"
 
-	gogit "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/config"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/transport/http"
+	gogit "github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/config"
+	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/client"
+	formatcfg "github.com/go-git/go-git/v6/plumbing/format/config"
+	"github.com/go-git/go-git/v6/plumbing/transport/http"
+	"github.com/go-git/go-git/v6/storage/memory"
 )
 
 // Repo is a cached bare clone. It only fetches; it never pushes.
@@ -34,37 +39,68 @@ type Snapshot struct {
 	repo            *gogit.Repository
 }
 
+func (r *Repo) clientOpts() []client.Option {
+	if r.Auth == nil {
+		return nil
+	}
+	return []client.Option{client.WithHTTPAuth(r.Auth)}
+}
+
+// detectFormat asks the remote which object format it uses.
+func (r *Repo) detectFormat(ctx context.Context) (formatcfg.ObjectFormat, error) {
+	rem := gogit.NewRemote(memory.NewStorage(), &config.RemoteConfig{Name: "origin", URLs: []string{r.URL}})
+	refs, err := rem.ListContext(ctx, &gogit.ListOptions{ClientOptions: r.clientOpts()})
+	if err != nil {
+		return formatcfg.UnsetObjectFormat, fmt.Errorf("list remote: %w", err)
+	}
+	for _, ref := range refs {
+		if h := ref.Hash(); !h.IsZero() {
+			return h.Format(), nil
+		}
+	}
+	return formatcfg.DefaultObjectFormat, nil // empty remote
+}
+
+func (r *Repo) open(ctx context.Context) error {
+	if r.repo != nil {
+		return nil
+	}
+	repo, err := gogit.PlainOpen(r.Dir)
+	if errors.Is(err, gogit.ErrRepositoryNotExists) {
+		var of formatcfg.ObjectFormat
+		if of, err = r.detectFormat(ctx); err != nil {
+			return err
+		}
+		repo, err = gogit.PlainInit(r.Dir, true, gogit.WithObjectFormat(of))
+		if err == nil {
+			_, err = repo.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{r.URL}})
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("open mirror: %w", err)
+	}
+	r.repo = repo
+	return nil
+}
+
 // Sync fetches the branch and candidate/* and resolves the candidate commit.
 func (r *Repo) Sync(ctx context.Context, candidate string) (*Snapshot, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.repo == nil {
-		repo, err := gogit.PlainOpen(r.Dir)
-		if errors.Is(err, gogit.ErrRepositoryNotExists) {
-			repo, err = gogit.PlainInit(r.Dir, true)
-			if err == nil {
-				_, err = repo.CreateRemote(&config.RemoteConfig{Name: "origin", URLs: []string{r.URL}})
-			}
-		}
-		if err != nil {
-			return nil, fmt.Errorf("open mirror: %w", err)
-		}
-		r.repo = repo
+	if err := r.open(ctx); err != nil {
+		return nil, err
 	}
-	opts := &gogit.FetchOptions{
+	err := r.repo.FetchContext(ctx, &gogit.FetchOptions{
 		RemoteName: "origin",
 		RefSpecs: []config.RefSpec{
 			config.RefSpec(fmt.Sprintf("+refs/heads/%s:refs/heads/%s", r.Branch, r.Branch)),
 			"+refs/heads/candidate/*:refs/heads/candidate/*",
 		},
-		Force: true,
-		Prune: true,
-	}
-	if r.Auth != nil {
-		opts.Auth = r.Auth
-	}
-	err := r.repo.FetchContext(ctx, opts)
+		ClientOptions: r.clientOpts(),
+		Force:         true,
+		Prune:         true,
+	})
 	if err != nil && !errors.Is(err, gogit.NoErrAlreadyUpToDate) {
 		return nil, fmt.Errorf("fetch: %w", err)
 	}
@@ -73,24 +109,32 @@ func (r *Repo) Sync(ctx context.Context, candidate string) (*Snapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve %s: %w", r.Branch, err)
 	}
-	cand, err := r.repo.CommitObject(plumbing.NewHash(candidate))
+	id, ok := plumbing.FromHex(candidate)
+	if !ok {
+		return nil, fmt.Errorf("candidate %q is not a commit id", candidate)
+	}
+	cand, err := r.repo.CommitObject(id)
 	if err != nil {
 		return nil, fmt.Errorf("candidate %s not found after fetch (is it on a candidate/* branch?): %w", candidate, err)
 	}
 	s := &Snapshot{Head: head.String(), Candidate: cand.Hash.String(), repo: r.repo}
-	s.CandidateOnHead = len(cand.ParentHashes) == 1 && cand.ParentHashes[0] == *head
+	s.CandidateOnHead = len(cand.ParentHashes) == 1 && cand.ParentHashes[0].Equal(*head)
 	return s, nil
 }
 
 // ReadFile returns a file as it is at the commit.
 func (s *Snapshot) ReadFile(commit, path string) ([]byte, error) {
-	c, err := s.repo.CommitObject(plumbing.NewHash(commit))
+	id, ok := plumbing.FromHex(commit)
+	if !ok {
+		return nil, fmt.Errorf("bad commit id %q", commit)
+	}
+	c, err := s.repo.CommitObject(id)
 	if err != nil {
 		return nil, err
 	}
 	f, err := c.File(path)
 	if err != nil {
-		return nil, fmt.Errorf("%s at %s: %w", path, commit[:8], err)
+		return nil, fmt.Errorf("%s at %.8s: %w", path, commit, err)
 	}
 	rd, err := f.Reader()
 	if err != nil {
@@ -98,4 +142,9 @@ func (s *Snapshot) ReadFile(commit, path string) ([]byte, error) {
 	}
 	defer rd.Close()
 	return io.ReadAll(rd)
+}
+
+// basicAuth builds HTTPS credentials.
+func basicAuth(user, token string) *http.BasicAuth {
+	return &http.BasicAuth{Username: user, Password: token}
 }

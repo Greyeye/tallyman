@@ -10,9 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	gogit "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/object"
+	gogit "github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
+	formatcfg "github.com/go-git/go-git/v6/plumbing/format/config"
+	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/greyeye/tallyman/internal/git"
 	"github.com/greyeye/tallyman/internal/leak"
 	"sigs.k8s.io/yaml"
@@ -33,15 +34,25 @@ type origin struct {
 	dir  string
 }
 
-func newOrigin(t *testing.T) *origin {
+// formats lists the object formats every pipeline test runs against.
+var formats = []formatcfg.ObjectFormat{formatcfg.SHA1, formatcfg.SHA256}
+
+// eachFormat runs fn once per object format.
+func eachFormat(t *testing.T, fn func(t *testing.T, of formatcfg.ObjectFormat)) {
+	for _, of := range formats {
+		t.Run(string(of), func(t *testing.T) { fn(t, of) })
+	}
+}
+
+func newOrigin(t *testing.T, of formatcfg.ObjectFormat) *origin {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git binary needed for go-git file transport")
 	}
 	dir := t.TempDir()
-	repo, err := gogit.PlainInitWithOptions(dir, &gogit.PlainInitOptions{
-		InitOptions: gogit.InitOptions{DefaultBranch: plumbing.NewBranchReferenceName("main")},
-	})
+	repo, err := gogit.PlainInit(dir, false,
+		gogit.WithDefaultBranch(plumbing.NewBranchReferenceName("main")),
+		gogit.WithObjectFormat(of))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +149,8 @@ func service(t *testing.T, o *origin) *Service {
 }
 
 // setup makes main with v1 and returns its hash.
-func setup(t *testing.T) (*origin, plumbing.Hash) {
-	o := newOrigin(t)
+func setup(t *testing.T, of formatcfg.ObjectFormat) (*origin, plumbing.Hash) {
+	o := newOrigin(t, of)
 	o.commit("v1", map[string]string{"rules.yaml": rules, "apps/app.yaml": manifest("app-1.0.0", "ghcr.io/x/app:1.0.0", 80)})
 	return o, o.head()
 }
@@ -154,78 +165,88 @@ func run(t *testing.T, s *Service, sha string) *Response {
 }
 
 func TestSafeBumpPasses(t *testing.T) {
-	o, base := setup(t)
-	o.branch("candidate/app/p1", base)
-	sha := o.commit("bump", map[string]string{"apps/app.yaml": manifest("app-1.0.1", "ghcr.io/x/app:1.0.1", 80)})
-	o.checkout("main")
+	eachFormat(t, func(t *testing.T, of formatcfg.ObjectFormat) {
+		o, base := setup(t, of)
+		o.branch("candidate/app/p1", base)
+		sha := o.commit("bump", map[string]string{"apps/app.yaml": manifest("app-1.0.1", "ghcr.io/x/app:1.0.1", 80)})
+		o.checkout("main")
 
-	r := run(t, service(t, o), sha)
-	if r.Result != "pass" || len(r.Ignored) != 2 {
-		b, _ := json.MarshalIndent(r, "", " ")
-		t.Fatalf("want pass:\n%s", b)
-	}
-	if r.Base != base.String() {
-		t.Fatalf("base %s want %s", r.Base, base)
-	}
+		r := run(t, service(t, o), sha)
+		if r.Result != "pass" || len(r.Ignored) != 2 {
+			b, _ := json.MarshalIndent(r, "", " ")
+			t.Fatalf("want pass:\n%s", b)
+		}
+		if r.Base != base.String() {
+			t.Fatalf("base %s want %s", r.Base, base)
+		}
+	})
 }
 
 func TestRiskyChangeNeedsReview(t *testing.T) {
-	o, base := setup(t)
-	o.branch("candidate/app/p2", base)
-	sha := o.commit("port", map[string]string{"apps/app.yaml": manifest("app-1.0.1", "ghcr.io/x/app:1.0.1", 9898)})
-	o.checkout("main")
+	eachFormat(t, func(t *testing.T, of formatcfg.ObjectFormat) {
+		o, base := setup(t, of)
+		o.branch("candidate/app/p2", base)
+		sha := o.commit("port", map[string]string{"apps/app.yaml": manifest("app-1.0.1", "ghcr.io/x/app:1.0.1", 9898)})
+		o.checkout("main")
 
-	r := run(t, service(t, o), sha)
-	if r.Result != "review" || len(r.Diff) != 1 || !strings.Contains(r.Diff[0].Path, "containerPort") {
-		b, _ := json.MarshalIndent(r, "", " ")
-		t.Fatalf("want review on port:\n%s", b)
-	}
+		r := run(t, service(t, o), sha)
+		if r.Result != "review" || len(r.Diff) != 1 || !strings.Contains(r.Diff[0].Path, "containerPort") {
+			b, _ := json.MarshalIndent(r, "", " ")
+			t.Fatalf("want review on port:\n%s", b)
+		}
+	})
 }
 
 func TestMainMovedNeedsReview(t *testing.T) {
-	o, base := setup(t)
-	o.branch("candidate/app/p3", base)
-	sha := o.commit("bump", map[string]string{"apps/app.yaml": manifest("app-1.0.1", "ghcr.io/x/app:1.0.1", 80)})
-	o.checkout("main")
-	o.commit("unrelated", map[string]string{"README.md": "x"}) // main moves on
+	eachFormat(t, func(t *testing.T, of formatcfg.ObjectFormat) {
+		o, base := setup(t, of)
+		o.branch("candidate/app/p3", base)
+		sha := o.commit("bump", map[string]string{"apps/app.yaml": manifest("app-1.0.1", "ghcr.io/x/app:1.0.1", 80)})
+		o.checkout("main")
+		o.commit("unrelated", map[string]string{"README.md": "x"}) // main moves on
 
-	r := run(t, service(t, o), sha)
-	if r.Result != "review" || !strings.Contains(strings.Join(r.Reasons, ";"), "main has moved") {
-		t.Fatalf("want review for moved main: %+v", r)
-	}
+		r := run(t, service(t, o), sha)
+		if r.Result != "review" || !strings.Contains(strings.Join(r.Reasons, ";"), "main has moved") {
+			t.Fatalf("want review for moved main: %+v", r)
+		}
+	})
 }
 
 func TestSecretsExcludedAndLeaksRedacted(t *testing.T) {
-	o, base := setup(t)
-	secret := func(v string) string {
-		return "apiVersion: v1\nkind: Secret\nmetadata: {name: s}\ndata: {k: " + v + "}\n"
-	}
-	o.commit("with secret", map[string]string{"apps/app.yaml": manifest("app-1.0.0", "ghcr.io/x/app:1.0.0", 80, secret("YQ=="))})
-	base = o.head()
-	o.branch("candidate/app/p4", base)
-	// Change the secret and add an AWS-style key to an env var.
-	leaky := manifest("app-1.0.0", "ghcr.io/x/app:1.0.0", 80, secret("Yg=="))
-	leaky = strings.Replace(leaky, "          ports:", "          env: [{name: AWS_KEY, value: AKIAZ7XQ3MBN5TWC2ERP}]\n          ports:", 1)
-	sha := o.commit("leak", map[string]string{"apps/app.yaml": leaky})
-	o.checkout("main")
+	eachFormat(t, func(t *testing.T, of formatcfg.ObjectFormat) {
+		o, base := setup(t, of)
+		secret := func(v string) string {
+			return "apiVersion: v1\nkind: Secret\nmetadata: {name: s}\ndata: {k: " + v + "}\n"
+		}
+		o.commit("with secret", map[string]string{"apps/app.yaml": manifest("app-1.0.0", "ghcr.io/x/app:1.0.0", 80, secret("YQ=="))})
+		base = o.head()
+		o.branch("candidate/app/p4", base)
+		// Change the secret and add an AWS-style key to an env var.
+		leaky := manifest("app-1.0.0", "ghcr.io/x/app:1.0.0", 80, secret("Yg=="))
+		leaky = strings.Replace(leaky, "          ports:", "          env: [{name: AWS_KEY, value: AKIAZ7XQ3MBN5TWC2ERP}]\n          ports:", 1)
+		sha := o.commit("leak", map[string]string{"apps/app.yaml": leaky})
+		o.checkout("main")
 
-	r := run(t, service(t, o), sha)
-	b, _ := json.Marshal(r)
-	if strings.Contains(string(b), "AKIAZ7XQ3MBN5TWC2ERP") || strings.Contains(string(b), "Yg==") {
-		t.Fatalf("secret leaked in response: %s", b)
-	}
-	if !strings.Contains(strings.Join(r.Reasons, ";"), "possible secret") {
-		t.Fatalf("leak not flagged: %s", b)
-	}
-	if r.Result != "review" || len(r.Excluded) != 1 {
-		t.Fatalf("want review + 1 excluded: %s", b)
-	}
+		r := run(t, service(t, o), sha)
+		b, _ := json.Marshal(r)
+		if strings.Contains(string(b), "AKIAZ7XQ3MBN5TWC2ERP") || strings.Contains(string(b), "Yg==") {
+			t.Fatalf("secret leaked in response: %s", b)
+		}
+		if !strings.Contains(strings.Join(r.Reasons, ";"), "possible secret") {
+			t.Fatalf("leak not flagged: %s", b)
+		}
+		if r.Result != "review" || len(r.Excluded) != 1 {
+			t.Fatalf("want review + 1 excluded: %s", b)
+		}
+	})
 }
 
 func TestUnknownCandidateIsAnError(t *testing.T) {
-	o, _ := setup(t)
-	_, err := service(t, o).Run(context.Background(), "app-test", strings.Repeat("a", 40))
-	if err == nil {
-		t.Fatal("want error, not a verdict")
-	}
+	eachFormat(t, func(t *testing.T, of formatcfg.ObjectFormat) {
+		o, base := setup(t, of)
+		_, err := service(t, o).Run(context.Background(), "app-test", strings.Repeat("a", len(base.String())))
+		if err == nil {
+			t.Fatal("want error, not a verdict")
+		}
+	})
 }

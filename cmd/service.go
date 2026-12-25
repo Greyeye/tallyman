@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	gohttp "github.com/go-git/go-git/v5/plumbing/transport/http"
+	gohttp "github.com/go-git/go-git/v6/plumbing/transport/http"
 	"github.com/greyeye/tallyman/internal/argo"
 	"github.com/greyeye/tallyman/internal/git"
 	"github.com/greyeye/tallyman/internal/leak"

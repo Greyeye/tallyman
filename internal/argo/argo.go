@@ -13,9 +13,9 @@ import (
 
 // Client calls the Argo CD API server with a read-only token.
 type Client struct {
-	BaseURL  string
-	Token    string
-	HTTP     *http.Client
+	BaseURL string
+	Token   string
+	HTTP    *http.Client
 }
 
 // New returns a client with a request timeout.

@@ -35,7 +35,7 @@ func Handler(r Runner, token string, timeout time.Duration, log *slog.Logger) ht
 		dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4096))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&in); err != nil || !appRE.MatchString(in.App) || !shaRE.MatchString(in.Candidate) {
-			http.Error(w, "bad request: need app and a full 40-char candidate sha", http.StatusBadRequest)
+			http.Error(w, "bad request: need app and a full candidate commit id (40 or 64 hex)", http.StatusBadRequest)
 			return
 		}
 		ctx, cancel := context.WithTimeout(req.Context(), timeout)
@@ -56,5 +56,5 @@ func Handler(r Runner, token string, timeout time.Duration, log *slog.Logger) ht
 
 var (
 	appRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
-	shaRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	shaRE = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 )
