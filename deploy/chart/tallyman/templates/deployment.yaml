@@ -11,6 +11,8 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: tallyman, app.kubernetes.io/instance: {{ .Release.Name }}}
     spec:
+      serviceAccountName: {{ include "tallyman.serviceAccountName" . }}
+      automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: tallyman

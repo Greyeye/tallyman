@@ -1,6 +1,11 @@
 image:
-  repository: ghcr.io/greyeyelabs/tallyman
+  repository: ghcr.io/greyeye/tallyman
   tag: ""            # defaults to appVersion
+serviceAccount:
+  create: true
+  name: ""            # defaults to the release name
+  annotations: {}
+
 replicaCount: 1       # one replica: the git mirror is per pod
 
 config:

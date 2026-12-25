@@ -27,6 +27,10 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
       - run: go vet ./... && go test ./...
+      - name: Lint and render the chart
+        run: |
+          helm lint deploy/chart/tallyman --set config.repoURL=https://example.com/repo.git
+          helm template t deploy/chart/tallyman --set config.repoURL=https://example.com/repo.git > /dev/null
   image:
     needs: test
     if: github.event_name != 'pull_request'
@@ -66,3 +70,29 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           build-args: VERSION=${{ github.ref_name }}
+  chart:
+    # Publishes the chart to ghcr.io as an OCI artifact, on version tags only.
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out (SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c "http.extraheader=Authorization: basic $auth" fetch --quiet --depth=1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+      - name: Package and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          version="${GITHUB_REF_NAME#v}"
+          # appVersion is the image tag, which keeps the leading v.
+          helm package deploy/chart/tallyman --version "$version" --app-version "$GITHUB_REF_NAME"
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          helm push "tallyman-${version}.tgz" "oci://ghcr.io/${owner}/charts"

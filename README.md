@@ -29,5 +29,22 @@ A validator failure returns HTTP 502, never a verdict.
 
 - `internal/diff` rule engine; `internal/git` go-git mirror; `internal/argo` Argo CD client;
   `internal/leak` gitleaks; `internal/validate` pipeline; `internal/server` HTTP.
-- `deploy/chart/tallyman` Helm chart (to be published from `greyeyelabs/helm-charts`).
+- `deploy/chart/tallyman` Helm chart. Pushing a tag `vX.Y.Z` publishes the image `ghcr.io/greyeye/tallyman:vX.Y.Z`
+  and the chart `oci://ghcr.io/greyeye/charts/tallyman` version `X.Y.Z`.
 - `examples/` rules file and a draft Kargo PromotionTask.
+
+## Using the chart from another repo
+
+```yaml
+# Argo CD Application source
+source:
+  repoURL: ghcr.io/greyeye/charts      # OCI: no oci:// prefix in Argo CD
+  chart: tallyman
+  targetRevision: 0.1.0
+  helm:
+    valuesObject:
+      config: {repoURL: https://github.com/Greyeye/k3s-homelab.git}
+```
+
+The packages are private by default. Either make them public (GitHub: Packages > tallyman > Package settings),
+or give Argo CD a read-only token with `read:packages` as an OCI repository credential.
