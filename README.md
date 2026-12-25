@@ -29,7 +29,7 @@ A validator failure returns HTTP 502, never a verdict.
 
 - `internal/diff` rule engine; `internal/git` go-git mirror; `internal/argo` Argo CD client;
   `internal/leak` gitleaks; `internal/validate` pipeline; `internal/server` HTTP.
-- `deploy/chart/tallyman` Helm chart. Pushing a tag `vX.Y.Z` publishes the image `ghcr.io/greyeye/tallyman:vX.Y.Z`
+- `deploy/chart/tallyman` Helm chart. A release publishes the image `ghcr.io/greyeye/tallyman:vX.Y.Z`
   and the chart `oci://ghcr.io/greyeye/charts/tallyman` version `X.Y.Z`.
 - `examples/` rules file and a draft Kargo PromotionTask.
 
@@ -48,3 +48,11 @@ source:
 
 The packages are private by default. Either make them public (GitHub: Packages > tallyman > Package settings),
 or give Argo CD a read-only token with `read:packages` as an OCI repository credential.
+
+## Releases
+
+Commits to `main` use [conventional commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `feat!:`).
+`release-please` keeps a release PR open; merging it creates the tag and GitHub release, then the
+`release` workflow publishes the image and the chart. Commits without a `feat:` or `fix:` prefix do not
+trigger a release. Needs the repo setting *Actions > General > Allow GitHub Actions to create and approve
+pull requests*.
