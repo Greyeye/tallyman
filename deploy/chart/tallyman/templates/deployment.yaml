@@ -13,7 +13,11 @@ spec:
     spec:
       serviceAccountName: {{ include "tallyman.serviceAccountName" . }}
       automountServiceAccountToken: false
-      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.runAsUser }}
+        runAsGroup: {{ .Values.runAsUser }}
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: tallyman
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"

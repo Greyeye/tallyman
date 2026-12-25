@@ -10,6 +10,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags 
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /tallyman /tallyman
-USER nonroot
+# Numeric, so Kubernetes can verify it with runAsNonRoot (a name cannot be checked).
+USER 65532:65532
 ENTRYPOINT ["/tallyman"]
 CMD ["serve"]

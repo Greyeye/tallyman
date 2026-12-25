@@ -6,6 +6,9 @@ serviceAccount:
   name: ""            # defaults to the release name
   annotations: {}
 
+# Numeric, because runAsNonRoot cannot verify a user given by name.
+runAsUser: 65532
+
 replicaCount: 1       # one replica: the git mirror is per pod
 
 config:
