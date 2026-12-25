@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/Greyeye/tallyman/compare/v0.1.0...v0.1.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* run as numeric user 65532 so runAsNonRoot can be verified ([888e8d7](https://github.com/Greyeye/tallyman/commit/888e8d79a32582a2315228e588eb207b0a403f55cbf3a19b3e3fafb538593f78))
+
 ## 0.1.0 (2026-12-25)
 
 
