@@ -11,7 +11,19 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout always runs `git init` as SHA-1, so it cannot fetch this
+      # SHA-256 repository (actions/checkout#1843, #1945). Plain git can.
+      - name: Check out (SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c "http.extraheader=Authorization: basic $auth" fetch --quiet --depth=1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          git log -1 --format='checked out %H'
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
       - run: go vet ./... && go test ./...
@@ -20,7 +32,19 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout always runs `git init` as SHA-1, so it cannot fetch this
+      # SHA-256 repository (actions/checkout#1843, #1945). Plain git can.
+      - name: Check out (SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c "http.extraheader=Authorization: basic $auth" fetch --quiet --depth=1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          git log -1 --format='checked out %H'
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
