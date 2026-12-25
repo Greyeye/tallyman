@@ -1,0 +1,21 @@
+image:
+  repository: ghcr.io/greyeyelabs/tallyman
+  tag: ""            # defaults to appVersion
+replicaCount: 1       # one replica: the git mirror is per pod
+
+config:
+  repoURL: ""         # GitOps repo, https://...
+  branch: main
+  argocdURL: http://argocd-server.argocd.svc
+  rulesPath: ignore-rules.yaml
+  namespace: ""
+  timeout: 60s
+  logLevel: info
+
+# An existing Secret with keys: token, argocd-token, git-token.
+# Create it outside the chart.
+existingSecret: tallyman
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 512Mi }

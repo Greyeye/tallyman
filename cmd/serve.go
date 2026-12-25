@@ -1,0 +1,58 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/greyeye/tallyman/internal/server"
+	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
+)
+
+func newServe() *cobra.Command {
+	c := &cobra.Command{
+		Use:     "serve",
+		Short:   "Run the HTTP service Kargo calls",
+		PreRunE: func(c *cobra.Command, _ []string) error { return bind(c) },
+		RunE: func(c *cobra.Command, _ []string) error {
+			v := viper.GetViper()
+			if v.GetString("token") == "" {
+				return errors.New("token is required (set TALLYMAN_TOKEN)")
+			}
+			svc, err := buildService()
+			if err != nil {
+				return err
+			}
+			log := logger()
+			timeout := v.GetDuration("timeout")
+			srv := &http.Server{
+				Addr:              v.GetString("listen"),
+				Handler:           server.Handler(svc, v.GetString("token"), timeout, log),
+				ReadHeaderTimeout: 5 * time.Second,
+				ReadTimeout:       10 * time.Second,
+				WriteTimeout:      timeout + 10*time.Second,
+			}
+			ctx, stop := signal.NotifyContext(c.Context(), syscall.SIGINT, syscall.SIGTERM)
+			defer stop()
+			go func() {
+				<-ctx.Done()
+				sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				srv.Shutdown(sctx)
+			}()
+			log.Info("listening", "addr", srv.Addr)
+			if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+				return err
+			}
+			return nil
+		},
+	}
+	serviceFlags(c)
+	c.Flags().String("listen", ":8080", "listen address")
+	c.Flags().String("token", "", "token callers must send in X-Tallyman-Token (prefer TALLYMAN_TOKEN)")
+	return c
+}

@@ -1,0 +1,69 @@
+# DRAFT, untested against Kargo 1.12.10. Fix syntax in PoC step 5.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: validated-promote
+spec:
+  vars:
+    - name: repoURL
+    - name: app            # Argo CD app name
+    - name: path           # e.g. workloads/podinfo/envs/test
+    - name: chartRepo
+    - name: chartName
+    - name: tallyman
+      value: http://tallyman.tallyman.svc
+  steps:
+    - uses: git-clone
+      config:
+        repoURL: ${{ vars.repoURL }}
+        checkout: [{branch: main, path: ./src}]
+    - uses: helm-update-chart
+      config:
+        path: ./src/${{ vars.path }}
+        charts:
+          - repository: ${{ vars.chartRepo }}
+            name: ${{ vars.chartName }}
+            version: ${{ chartFrom(vars.chartRepo, vars.chartName).Version }}
+    - uses: git-commit
+      as: commit
+      config:
+        path: ./src
+        message: "promote ${{ vars.chartName }} to ${{ chartFrom(vars.chartRepo, vars.chartName).Version }}"
+    - uses: git-push
+      as: push-candidate
+      config:
+        path: ./src
+        targetBranch: candidate/${{ vars.app }}/${{ ctx.promotion }}
+    - uses: http
+      as: validate
+      retry: {errorThreshold: 3}
+      config:
+        method: POST
+        url: ${{ vars.tallyman }}/validate
+        timeout: 90s
+        headers:
+          - {name: X-Tallyman-Token, value: "${{ secret('tallyman').token }}"}
+          - {name: Content-Type, value: application/json}
+        body: '{"app":"${{ vars.app }}","candidate":"${{ outputs.commit.commit }}"}'
+        # No failureExpression: errors must be retried, not treated as a verdict.
+        outputs:
+          - {name: result, fromExpression: response.body.result}
+          - {name: summary, fromExpression: "string(response.body.reasons)"}
+    - uses: git-push
+      if: ${{ outputs.validate.result == 'pass' }}
+      config: {path: ./src, targetBranch: main}
+    - uses: git-open-pr
+      as: open-pr
+      if: ${{ outputs.validate.result == 'review' }}
+      config:
+        repoURL: ${{ vars.repoURL }}
+        sourceBranch: candidate/${{ vars.app }}/${{ ctx.promotion }}
+        targetBranch: main
+        title: "Review promotion of ${{ vars.chartName }}"
+        description: "Tallyman flagged this promotion: ${{ outputs.validate.summary }}"
+    - uses: git-wait-for-pr
+      if: ${{ outputs.validate.result == 'review' }}
+      retry: {timeout: 72h}
+      config:
+        repoURL: ${{ vars.repoURL }}
+        prNumber: ${{ outputs['open-pr'].pr.id }}

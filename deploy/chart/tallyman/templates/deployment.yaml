@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: {app.kubernetes.io/name: tallyman, app.kubernetes.io/instance: {{ .Release.Name }}}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: tallyman, app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: tallyman, app.kubernetes.io/instance: {{ .Release.Name }}}
+    spec:
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: tallyman
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          args: [serve, --git-dir=/data/git]
+          env:
+            - {name: TALLYMAN_REPO_URL, value: {{ required "config.repoURL is required" .Values.config.repoURL | quote }}}
+            - {name: TALLYMAN_BRANCH, value: {{ .Values.config.branch | quote }}}
+            - {name: TALLYMAN_ARGOCD_URL, value: {{ .Values.config.argocdURL | quote }}}
+            - {name: TALLYMAN_RULES_PATH, value: {{ .Values.config.rulesPath | quote }}}
+            - {name: TALLYMAN_NAMESPACE, value: {{ .Values.config.namespace | quote }}}
+            - {name: TALLYMAN_TIMEOUT, value: {{ .Values.config.timeout | quote }}}
+            - {name: TALLYMAN_LOG_LEVEL, value: {{ .Values.config.logLevel | quote }}}
+            - name: TALLYMAN_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret }}, key: token}}
+            - name: TALLYMAN_ARGOCD_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret }}, key: argocd-token}}
+            - name: TALLYMAN_GIT_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret }}, key: git-token, optional: true}}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /healthz, port: http}}
+          livenessProbe: {httpGet: {path: /healthz, port: http}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: data, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  selector: {app.kubernetes.io/name: tallyman, app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports: [{name: http, port: 80, targetPort: http}]
