@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/Greyeye/tallyman/compare/v0.2.0...v0.3.0) (2026-12-26)
+
+
+### Features
+
+* OpenTelemetry metrics, off unless OTEL_METRICS_EXPORTER is set ([f93772f](https://github.com/Greyeye/tallyman/commit/f93772fe7d8dbffaadf392d8693b7c22e108ffc652ce2acff2f8ee63163a5fc4))
+
 ## [0.2.0](https://github.com/Greyeye/tallyman/compare/v0.1.1...v0.2.0) (2026-12-26)
 
 
