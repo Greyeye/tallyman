@@ -30,6 +30,18 @@ Tallyman talks to Argo CD over gRPC, with Argo CD's own Go client, as the `argoc
 `--insecure`. gRPC needs HTTP/2 all the way to the API server: behind an ingress or proxy that
 cannot pass it, add `--argocd-grpc-web`. `--argocd-insecure` skips TLS certificate checks.
 
+### Serving HTTPS
+
+`serve --tls-cert-file tls.crt --tls-key-file tls.key` serves HTTPS (TLS 1.2 or later) instead of
+HTTP. The files are checked every 30 seconds and loaded again when they change, so a certificate
+renewed in a mounted Secret is picked up without a restart; a pair that does not load (half
+written) is ignored and the previous one kept.
+
+In the chart, `tls.enabled: true` serves HTTPS on container port 8443 and Service port 443
+(`https`), probes included, from the Secret `tls.secretName` (default `<release>-tls`, keys
+`tls.crt` and `tls.key`). The chart does not create it: issue it however you like, e.g. a
+cert-manager `Certificate` for `<release>.<namespace>.svc`.
+
 The response (`POST /validate` body `{"app": "...", "candidate": "<sha>"}`):
 
 | Field | |

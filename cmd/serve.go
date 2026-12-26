@@ -53,6 +53,14 @@ func newServe() *cobra.Command {
 				ReadTimeout:       10 * time.Second,
 				WriteTimeout:      timeout + 10*time.Second,
 			}
+			certFile, keyFile := v.GetString("tls-cert-file"), v.GetString("tls-key-file")
+			if certFile != "" || keyFile != "" {
+				cfg, err := server.TLSConfig(certFile, keyFile, 30*time.Second)
+				if err != nil {
+					return err
+				}
+				srv.TLSConfig = cfg
+			}
 			ctx, stop := signal.NotifyContext(c.Context(), syscall.SIGINT, syscall.SIGTERM)
 			defer stop()
 			go func() {
@@ -61,8 +69,14 @@ func newServe() *cobra.Command {
 				defer cancel()
 				srv.Shutdown(sctx)
 			}()
-			log.Info("listening", "addr", srv.Addr)
-			if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			if srv.TLSConfig != nil {
+				log.Info("listening", "addr", srv.Addr, "tls", true)
+				err = srv.ListenAndServeTLS("", "")
+			} else {
+				log.Info("listening", "addr", srv.Addr, "tls", false)
+				err = srv.ListenAndServe()
+			}
+			if !errors.Is(err, http.ErrServerClosed) {
 				return err
 			}
 			return nil
@@ -70,6 +84,8 @@ func newServe() *cobra.Command {
 	}
 	serviceFlags(c)
 	c.Flags().String("listen", ":8080", "listen address")
+	c.Flags().String("tls-cert-file", "", "serve HTTPS with this certificate (PEM, may include the chain); reloaded when it changes")
+	c.Flags().String("tls-key-file", "", "private key for --tls-cert-file")
 	c.Flags().String("token", "", "token callers must send in X-Tallyman-Token (prefer TALLYMAN_TOKEN)")
 	return c
 }

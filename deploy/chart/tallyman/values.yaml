@@ -46,3 +46,11 @@ metrics:
   prometheusPort: 9464
   # More OTEL_* variables, e.g. OTEL_RESOURCE_ATTRIBUTES or OTEL_EXPORTER_OTLP_HEADERS.
   extraEnv: []
+
+# Serve HTTPS instead of HTTP: on container port 8443 and Service port 443
+# (named https). The certificate is reloaded when its Secret changes.
+tls:
+  enabled: false
+  # A kubernetes.io/tls Secret (keys tls.crt and tls.key), created outside the
+  # chart, e.g. by cert-manager. Default: <release>-tls.
+  secretName: ""
