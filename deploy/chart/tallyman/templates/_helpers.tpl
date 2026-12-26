@@ -5,3 +5,7 @@
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
 {{- end -}}
+
+{{- define "tallyman.tlsSecretName" -}}
+{{- default (printf "%s-tls" .Release.Name) .Values.tls.secretName -}}
+{{- end -}}

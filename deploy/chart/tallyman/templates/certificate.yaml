@@ -1,0 +1,25 @@
+{{- if and .Values.tls.enabled .Values.tls.certificate.create }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ .Release.Name }}
+  labels: {app.kubernetes.io/name: tallyman, app.kubernetes.io/instance: {{ .Release.Name }}}
+spec:
+  secretName: {{ include "tallyman.tlsSecretName" . }}
+  dnsNames:
+    - {{ .Release.Name }}
+    - {{ .Release.Name }}.{{ .Release.Namespace }}
+    - {{ .Release.Name }}.{{ .Release.Namespace }}.svc
+    - {{ .Release.Name }}.{{ .Release.Namespace }}.svc.cluster.local
+    {{- range .Values.tls.certificate.extraDNSNames }}
+    - {{ . }}
+    {{- end }}
+  duration: {{ .Values.tls.certificate.duration }}
+  renewBefore: {{ .Values.tls.certificate.renewBefore }}
+  privateKey: {{- toYaml .Values.tls.certificate.privateKey | nindent 4 }}
+  usages: [server auth, digital signature]
+  {{- if not .Values.tls.certificate.issuerRef }}
+  {{- fail "tls.certificate.issuerRef is required when tls.certificate.create is true" }}
+  {{- end }}
+  issuerRef: {{- toYaml .Values.tls.certificate.issuerRef | nindent 4 }}
+{{- end }}

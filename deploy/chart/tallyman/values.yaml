@@ -46,3 +46,21 @@ metrics:
   prometheusPort: 9464
   # More OTEL_* variables, e.g. OTEL_RESOURCE_ATTRIBUTES or OTEL_EXPORTER_OTLP_HEADERS.
   extraEnv: []
+
+# Serve HTTPS instead of HTTP: on container port 8443 and Service port 443
+# (named https). The certificate is reloaded when its Secret changes.
+tls:
+  enabled: false
+  # Secret with tls.crt and tls.key. Default: <release>-tls.
+  secretName: ""
+  # Have cert-manager issue it. Without this, create the Secret yourself.
+  certificate:
+    create: false
+    # Required when create is true, e.g. {kind: ClusterIssuer, name: openbao}.
+    issuerRef: {}
+    # Always included: <release>, <release>.<namespace>, <release>.<namespace>.svc
+    # and <release>.<namespace>.svc.cluster.local. More names go here.
+    extraDNSNames: []
+    duration: 2160h     # 90 days
+    renewBefore: 720h   # 30 days
+    privateKey: {algorithm: ECDSA, size: 384}

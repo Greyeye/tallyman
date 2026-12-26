@@ -32,6 +32,11 @@ spec:
             - {name: TALLYMAN_NAMESPACE, value: {{ .Values.config.namespace | quote }}}
             - {name: TALLYMAN_TIMEOUT, value: {{ .Values.config.timeout | quote }}}
             - {name: TALLYMAN_LOG_LEVEL, value: {{ .Values.config.logLevel | quote }}}
+            {{- if .Values.tls.enabled }}
+            - {name: TALLYMAN_LISTEN, value: ":8443"}
+            - {name: TALLYMAN_TLS_CERT_FILE, value: /tls/tls.crt}
+            - {name: TALLYMAN_TLS_KEY_FILE, value: /tls/tls.key}
+            {{- end }}
             - name: TALLYMAN_TOKEN
               valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret }}, key: token}}
             - name: TALLYMAN_ARGOCD_TOKEN
@@ -51,12 +56,17 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
           ports:
+            {{- if .Values.tls.enabled }}
+            - {name: https, containerPort: 8443}
+            {{- else }}
             - {name: http, containerPort: 8080}
+            {{- end }}
             {{- if eq .Values.metrics.exporter "prometheus" }}
             - {name: metrics, containerPort: {{ .Values.metrics.prometheusPort }}}
             {{- end }}
-          readinessProbe: {httpGet: {path: /healthz, port: http}}
-          livenessProbe: {httpGet: {path: /healthz, port: http}}
+          {{- $probe := ternary (dict "path" "/healthz" "port" "https" "scheme" "HTTPS") (dict "path" "/healthz" "port" "http") .Values.tls.enabled }}
+          readinessProbe: {httpGet: {{ toJson $probe }}}
+          livenessProbe: {httpGet: {{ toJson $probe }}}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -65,9 +75,15 @@ spec:
           volumeMounts:
             - {name: data, mountPath: /data}
             - {name: tmp, mountPath: /tmp}
+            {{- if .Values.tls.enabled }}
+            - {name: tls, mountPath: /tls, readOnly: true}
+            {{- end }}
       volumes:
         - {name: data, emptyDir: {}}
         - {name: tmp, emptyDir: {}}
+        {{- if .Values.tls.enabled }}
+        - {name: tls, secret: {secretName: {{ include "tallyman.tlsSecretName" . }}}}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -76,7 +92,11 @@ metadata:
 spec:
   selector: {app.kubernetes.io/name: tallyman, app.kubernetes.io/instance: {{ .Release.Name }}}
   ports:
+    {{- if .Values.tls.enabled }}
+    - {name: https, port: 443, targetPort: https, appProtocol: https}
+    {{- else }}
     - {name: http, port: 80, targetPort: http}
+    {{- end }}
     {{- if eq .Values.metrics.exporter "prometheus" }}
     - {name: metrics, port: {{ .Values.metrics.prometheusPort }}, targetPort: metrics}
     {{- end }}
