@@ -25,6 +25,11 @@ tallyman validate --repo-url https://github.com/you/gitops --argocd-url https://
 `--listen` and `TALLYMAN_TOKEN`. Every flag can be set as `TALLYMAN_<FLAG>`.
 A validator failure returns HTTP 502, never a verdict.
 
+Tallyman talks to Argo CD over gRPC, with Argo CD's own Go client, as the `argocd` CLI does.
+`--argocd-url` is `https://host[:port]`, or `http://host[:port]` for a server running with
+`--insecure`. gRPC needs HTTP/2 all the way to the API server: behind an ingress or proxy that
+cannot pass it, add `--argocd-grpc-web`. `--argocd-insecure` skips TLS certificate checks.
+
 The response (`POST /validate` body `{"app": "...", "candidate": "<sha>"}`):
 
 | Field | |
@@ -67,7 +72,6 @@ In the chart, set `metrics.exporter` (and `metrics.otlpEndpoint` for OTLP); `pro
 | `tallyman.secrets.excluded` | counter | `app` | Secret objects left out of the comparison |
 | `tallyman.leaks.redacted` | counter | `app` | Changes whose values gitleaks redacted |
 | `http.server.request.duration` | histogram, s | method, `http.route`, status | Requests to `/validate` and `/healthz` |
-| `http.client.request.duration` | histogram, s | server, status | Calls to the Argo CD API |
 | `go.*` | | | Go runtime: memory, goroutines, GC |
 
 Every metric carries `service.name` (`tallyman`), `service.version` and `service.instance.id` (the pod

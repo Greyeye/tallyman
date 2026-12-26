@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/greyeye/tallyman/internal/validate"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/metric"
 )
 
@@ -30,8 +28,10 @@ func serviceFlags(c *cobra.Command) {
 	f.String("git-dir", "", "directory for the cached bare clone (default: a temp dir)")
 	f.String("git-username", "git", "username for HTTPS git auth")
 	f.String("git-token", "", "token for HTTPS git auth (prefer TALLYMAN_GIT_TOKEN)")
-	f.String("argocd-url", "", "Argo CD server URL")
+	f.String("argocd-url", "", "Argo CD API server: https://host[:port], or http://host[:port] for plain text")
 	f.String("argocd-token", "", "Argo CD API token (prefer TALLYMAN_ARGOCD_TOKEN)")
+	f.Bool("argocd-insecure", false, "skip TLS certificate verification for the Argo CD API server")
+	f.Bool("argocd-grpc-web", false, "use gRPC-web, for proxies in front of Argo CD that cannot pass HTTP/2")
 	f.String("rules-path", "", "path of the ignore rules file inside the repo")
 	f.String("namespace", "", "namespace for objects that render without one")
 	f.Duration("timeout", 60*time.Second, "time limit for one validation")
@@ -71,9 +71,15 @@ func buildService(mp metric.MeterProvider) (*validate.Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
-	ac := argo.New(v.GetString("argocd-url"), v.GetString("argocd-token"), v.GetDuration("timeout"))
-	// http.client.request.duration for calls to Argo CD, by status code.
-	ac.HTTP.Transport = otelhttp.NewTransport(http.DefaultTransport, otelhttp.WithMeterProvider(mp))
+	ac, err := argo.New(argo.Options{
+		URL:      v.GetString("argocd-url"),
+		Token:    v.GetString("argocd-token"),
+		Insecure: v.GetBool("argocd-insecure"),
+		GRPCWeb:  v.GetBool("argocd-grpc-web"),
+	})
+	if err != nil {
+		return nil, err
+	}
 	return &validate.Service{
 		Git:       repo,
 		Argo:      ac,

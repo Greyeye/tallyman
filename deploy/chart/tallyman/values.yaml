@@ -14,7 +14,13 @@ replicaCount: 1       # one replica: the git mirror is per pod
 config:
   repoURL: ""         # GitOps repo, https://...
   branch: main
+  # Argo CD API server, reached over gRPC: https://host[:port], or http://... for a
+  # server running with --insecure.
   argocdURL: http://argocd-server.argocd.svc
+  # Skip TLS certificate checks, e.g. for the in-cluster Service and its self-signed cert.
+  argocdInsecure: false
+  # gRPC-web over HTTP/1.1, for a proxy in front of Argo CD that cannot pass HTTP/2.
+  argocdGrpcWeb: false
   rulesPath: ignore-rules.yaml
   namespace: ""
   timeout: 60s

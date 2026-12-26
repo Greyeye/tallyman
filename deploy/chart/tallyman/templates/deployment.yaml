@@ -26,6 +26,8 @@ spec:
             - {name: TALLYMAN_REPO_URL, value: {{ required "config.repoURL is required" .Values.config.repoURL | quote }}}
             - {name: TALLYMAN_BRANCH, value: {{ .Values.config.branch | quote }}}
             - {name: TALLYMAN_ARGOCD_URL, value: {{ .Values.config.argocdURL | quote }}}
+            - {name: TALLYMAN_ARGOCD_INSECURE, value: {{ .Values.config.argocdInsecure | quote }}}
+            - {name: TALLYMAN_ARGOCD_GRPC_WEB, value: {{ .Values.config.argocdGrpcWeb | quote }}}
             - {name: TALLYMAN_RULES_PATH, value: {{ .Values.config.rulesPath | quote }}}
             - {name: TALLYMAN_NAMESPACE, value: {{ .Values.config.namespace | quote }}}
             - {name: TALLYMAN_TIMEOUT, value: {{ .Values.config.timeout | quote }}}
