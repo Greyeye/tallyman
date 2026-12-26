@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/Greyeye/tallyman/compare/v0.1.1...v0.2.0) (2026-12-26)
+
+
+### Features
+
+* explain review verdicts and return a markdown report ([f767738](https://github.com/Greyeye/tallyman/commit/f767738bc4a3b49ca513bfb9f9233ef7ec231e7deb5738243cb89ce97981192b))
+
 ## [0.1.1](https://github.com/Greyeye/tallyman/compare/v0.1.0...v0.1.1) (2026-12-25)
 
 
