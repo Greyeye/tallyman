@@ -194,6 +194,14 @@ func TestRiskyChangeNeedsReview(t *testing.T) {
 			b, _ := json.MarshalIndent(r, "", " ")
 			t.Fatalf("want review on port:\n%s", b)
 		}
+		// The reason says what changed, from what to what.
+		if len(r.Reasons) != 1 || !strings.Contains(r.Reasons[0], "containerPort: 80 → 9898") {
+			t.Fatalf("reason does not explain the change: %q", r.Reasons)
+		}
+		if !strings.Contains(r.Markdown, "#### Unexpected changes") || !strings.Contains(r.Markdown, "`9898`") ||
+			!strings.Contains(r.Markdown, "expected change(s), each matched an ignore rule") {
+			t.Fatalf("markdown misses the change:\n%s", r.Markdown)
+		}
 	})
 }
 

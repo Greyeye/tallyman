@@ -32,13 +32,18 @@ type Service struct {
 
 // Response is the API result.
 type Response struct {
-	Result    string        `json:"result"` // pass | review
-	Base      string        `json:"base"`
-	Candidate string        `json:"candidate"`
-	Reasons   []string      `json:"reasons"`
-	Diff      []diff.Change `json:"diff"`
-	Ignored   []diff.Change `json:"ignored"`
-	Excluded  []string      `json:"excluded"`
+	Result    string `json:"result"` // pass | review
+	Base      string `json:"base"`
+	Candidate string `json:"candidate"`
+	// Reasons says why a review is needed, one line each; empty on pass.
+	Reasons  []string      `json:"reasons"`
+	Added    []string      `json:"added"`
+	Removed  []string      `json:"removed"`
+	Diff     []diff.Change `json:"diff"`
+	Ignored  []diff.Change `json:"ignored"`
+	Excluded []string      `json:"excluded"`
+	// Markdown is the whole result for people, e.g. as a PR description.
+	Markdown string `json:"markdown"`
 }
 
 // Run validates the candidate commit of app. A returned error means the
@@ -77,26 +82,31 @@ func (s *Service) Run(ctx context.Context, app, candidate string) (*Response, er
 	}
 
 	res := diff.Compare(base, cand, diff.Options{DefaultNamespace: s.DefaultNS, Rules: rules})
-	out := &Response{
-		Base: snap.Head, Candidate: snap.Candidate,
-		Reasons: res.Reasons, Diff: res.Changes, Ignored: res.Ignored, Excluded: res.Excluded,
-	}
+	// Redact first: the reasons quote values, so they are built afterwards.
+	secrets := s.scan(res)
+	reasons := append(res.Summarize(), secrets...)
 	if !snap.CandidateOnHead {
-		out.Reasons = append(out.Reasons, "main has moved since the candidate was made")
+		reasons = append(reasons, "main has moved since the candidate was made")
 	}
-	s.scan(out)
-	out.Result = "pass"
+	out := &Response{
+		Result: "pass", Base: snap.Head, Candidate: snap.Candidate,
+		Reasons: reasons, Added: res.Added, Removed: res.Removed,
+		Diff: res.Changes, Ignored: res.Ignored, Excluded: res.Excluded,
+	}
 	if len(out.Reasons) > 0 {
 		out.Result = "review"
 	}
+	out.Markdown = markdown(out)
 	return out, nil
 }
 
 // scan checks every value that will leave the service. Each value is scanned
 // together with its path, so keyword rules such as "password: ..." apply. On a
-// hit the whole value is replaced, and the change needs review.
-func (s *Service) scan(r *Response) {
-	for _, list := range [][]diff.Change{r.Diff, r.Ignored} {
+// hit the whole value is replaced, and the change needs review. It returns one
+// reason per redacted change.
+func (s *Service) scan(r *diff.Result) []string {
+	var reasons []string
+	for _, list := range [][]diff.Change{r.Changes, r.Ignored} {
 		for i := range list {
 			ch := &list[i]
 			oldHit, newHit := s.leaks(ch.Path, ch.Old), s.leaks(ch.Path, ch.New)
@@ -107,10 +117,11 @@ func (s *Service) scan(r *Response) {
 				ch.New = leak.Redacted
 			}
 			if oldHit || newHit {
-				r.Reasons = append(r.Reasons, fmt.Sprintf("possible secret in %s %s", ch.Object, ch.Path))
+				reasons = append(reasons, fmt.Sprintf("possible secret in %s %s", ch.Object, ch.Path))
 			}
 		}
 	}
+	return reasons
 }
 
 func (s *Service) leaks(path string, v any) bool {

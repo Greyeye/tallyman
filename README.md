@@ -25,6 +25,20 @@ tallyman validate --repo-url https://github.com/you/gitops --argocd-url https://
 `--listen` and `TALLYMAN_TOKEN`. Every flag can be set as `TALLYMAN_<FLAG>`.
 A validator failure returns HTTP 502, never a verdict.
 
+The response (`POST /validate` body `{"app": "...", "candidate": "<sha>"}`):
+
+| Field | |
+|---|---|
+| `result` | `pass` or `review` |
+| `reasons` | Why a review is needed, one line each, e.g. `Deployment/ns/app spec.replicas: 1 → 2`. Empty on pass. |
+| `added`, `removed` | Objects only in the candidate, or only on main |
+| `diff` | Changes that match no ignore rule: `object`, `path`, `old`, `new` |
+| `ignored` | Changes that matched a rule, with the `rule` |
+| `excluded` | Secrets, listed by name and never compared |
+| `markdown` | All of the above for people, e.g. as a PR description |
+
+Values that gitleaks flags are replaced with `[REDACTED]` everywhere, including `reasons` and `markdown`.
+
 ## Layout
 
 - `internal/diff` rule engine; `internal/git` go-git mirror; `internal/argo` Argo CD client;

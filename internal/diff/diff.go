@@ -3,6 +3,7 @@
 package diff
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 )
@@ -18,13 +19,67 @@ type Change struct {
 	segs []string
 }
 
+// String describes the change in one line: object, path, old and new value.
+func (c Change) String() string {
+	return fmt.Sprintf("%s %s: %s → %s", c.Object, c.Path, FormatValue(c.Old), FormatValue(c.New))
+}
+
+// FormatValue renders a leaf value compactly for people: JSON, cut to a
+// readable length, "(none)" when the field is absent.
+func FormatValue(v any) string {
+	if v == nil {
+		return "(none)"
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		b = []byte(fmt.Sprint(v))
+	}
+	s := string(b)
+	if r := []rune(s); len(r) > maxValueLen {
+		s = string(r[:maxValueLen]) + "…"
+	}
+	return s
+}
+
+const (
+	maxValueLen = 60
+	// maxChangeReasons caps the per-change lines in Reasons; the full list is
+	// always in Changes.
+	maxChangeReasons = 10
+)
+
 // Result is the outcome of comparing two renders.
 type Result struct {
 	Review   bool     `json:"-"`
 	Reasons  []string `json:"reasons"`
+	Added    []string `json:"added"`    // objects only in the candidate
+	Removed  []string `json:"removed"`  // objects only in the base
 	Changes  []Change `json:"diff"`     // need review
 	Ignored  []Change `json:"ignored"`  // matched a rule
 	Excluded []string `json:"excluded"` // Secrets, never compared
+}
+
+// Summarize rebuilds Reasons and Review from the added and removed objects and
+// the unexpected changes. Call it again after changing values (redaction), so
+// the reasons never show a value the changes no longer hold.
+func (r *Result) Summarize() []string {
+	reasons := []string{}
+	for _, id := range r.Added {
+		reasons = append(reasons, "added "+id)
+	}
+	for _, id := range r.Removed {
+		reasons = append(reasons, "removed "+id)
+	}
+	for i, ch := range r.Changes {
+		if i == maxChangeReasons {
+			reasons = append(reasons, fmt.Sprintf("and %d more unexpected change(s)", len(r.Changes)-i))
+			break
+		}
+		reasons = append(reasons, ch.String())
+	}
+	r.Reasons = reasons
+	r.Review = len(reasons) > 0
+	return reasons
 }
 
 // Options tunes a comparison.
@@ -36,7 +91,7 @@ type Options struct {
 
 // Compare diffs base against candidate.
 func Compare(base, cand []Object, opt Options) *Result {
-	res := &Result{Reasons: []string{}, Changes: []Change{}, Ignored: []Change{}, Excluded: []string{}}
+	res := &Result{Reasons: []string{}, Added: []string{}, Removed: []string{}, Changes: []Change{}, Ignored: []Change{}, Excluded: []string{}}
 	bm := index(base, opt, res)
 	cm := index(cand, opt, res)
 
@@ -58,9 +113,9 @@ func Compare(base, cand []Object, opt Options) *Result {
 		c, inC := cm[id]
 		switch {
 		case !inB:
-			res.Reasons = append(res.Reasons, "added: "+id.String())
+			res.Added = append(res.Added, id.String())
 		case !inC:
-			res.Reasons = append(res.Reasons, "removed: "+id.String())
+			res.Removed = append(res.Removed, id.String())
 		default:
 			for _, ch := range objectChanges(id, b, c) {
 				if ru := opt.Rules.match(id.Kind, ch); ru != nil {
@@ -72,11 +127,8 @@ func Compare(base, cand []Object, opt Options) *Result {
 			}
 		}
 	}
-	if len(res.Changes) > 0 {
-		res.Reasons = append(res.Reasons, fmt.Sprintf("%d change(s) match no ignore rule", len(res.Changes)))
-	}
 	sort.Strings(res.Excluded)
-	res.Review = len(res.Reasons) > 0
+	res.Summarize()
 	return res
 }
 
