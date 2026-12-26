@@ -38,10 +38,9 @@ renewed in a mounted Secret is picked up without a restart; a pair that does not
 written) is ignored and the previous one kept.
 
 In the chart, `tls.enabled: true` serves HTTPS on container port 8443 and Service port 443
-(`https`), probes included, from the Secret `tls.secretName` (default `<release>-tls`). With
-`tls.certificate.create: true` and an `issuerRef`, cert-manager issues that Secret for
-`<release>`, `<release>.<namespace>`, `<release>.<namespace>.svc` and
-`<release>.<namespace>.svc.cluster.local`, plus `tls.certificate.extraDNSNames`.
+(`https`), probes included, from the Secret `tls.secretName` (default `<release>-tls`, keys
+`tls.crt` and `tls.key`). The chart does not create it: issue it however you like, e.g. a
+cert-manager `Certificate` for `<release>.<namespace>.svc`.
 
 The response (`POST /validate` body `{"app": "...", "candidate": "<sha>"}`):
 

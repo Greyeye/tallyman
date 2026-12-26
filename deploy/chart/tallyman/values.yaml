@@ -51,16 +51,6 @@ metrics:
 # (named https). The certificate is reloaded when its Secret changes.
 tls:
   enabled: false
-  # Secret with tls.crt and tls.key. Default: <release>-tls.
+  # A kubernetes.io/tls Secret (keys tls.crt and tls.key), created outside the
+  # chart, e.g. by cert-manager. Default: <release>-tls.
   secretName: ""
-  # Have cert-manager issue it. Without this, create the Secret yourself.
-  certificate:
-    create: false
-    # Required when create is true, e.g. {kind: ClusterIssuer, name: openbao}.
-    issuerRef: {}
-    # Always included: <release>, <release>.<namespace>, <release>.<namespace>.svc
-    # and <release>.<namespace>.svc.cluster.local. More names go here.
-    extraDNSNames: []
-    duration: 2160h     # 90 days
-    renewBefore: 720h   # 30 days
-    privateKey: {algorithm: ECDSA, size: 384}
