@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/greyeye/tallyman/internal/validate"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // Runner runs a validation.
@@ -52,6 +54,12 @@ func Handler(r Runner, token string, timeout time.Duration, log *slog.Logger) ht
 		json.NewEncoder(w).Encode(res)
 	})
 	return mux
+}
+
+// Instrumented wraps h with the standard HTTP server metrics
+// (http.server.request.duration and friends), labelled by route and status.
+func Instrumented(h http.Handler, mp metric.MeterProvider) http.Handler {
+	return otelhttp.NewHandler(h, "tallyman", otelhttp.WithMeterProvider(mp))
 }
 
 var (

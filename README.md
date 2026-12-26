@@ -39,6 +39,40 @@ The response (`POST /validate` body `{"app": "...", "candidate": "<sha>"}`):
 
 Values that gitleaks flags are replaced with `[REDACTED]` everywhere, including `reasons` and `markdown`.
 
+## Metrics
+
+`serve` can export OpenTelemetry metrics. They are **off** unless `OTEL_METRICS_EXPORTER` names an
+exporter, and use the standard `OTEL_*` variables:
+
+| `OTEL_METRICS_EXPORTER` | |
+|---|---|
+| unset or `none` | off |
+| `otlp` | push to `OTEL_EXPORTER_OTLP_ENDPOINT` (`OTEL_EXPORTER_OTLP_PROTOCOL`: `http/protobuf` or `grpc`) |
+| `prometheus` | serve `/metrics` on `OTEL_EXPORTER_PROMETHEUS_HOST:OTEL_EXPORTER_PROMETHEUS_PORT` (default `localhost:9464`) |
+| `console` | print to stdout, for debugging |
+
+In the chart, set `metrics.exporter` (and `metrics.otlpEndpoint` for OTLP); `prometheus` also adds a
+`metrics` port to the Service.
+
+| Metric | Type | Attributes | |
+|---|---|---|---|
+| `tallyman.validations` | counter | `app`, `result` (`pass`, `review`, `error`) | Validations; `error` means no verdict (HTTP 502) |
+| `tallyman.validation.duration` | histogram, s | `app`, `result` | Time from request to verdict |
+| `tallyman.validations.active` | up-down counter | | Validations in progress |
+| `tallyman.review.reasons` | counter | `app`, `reason` | Validations that needed review, by reason: `unexpected_change`, `object_added`, `object_removed`, `possible_secret`, `main_moved` |
+| `tallyman.stage.duration` | histogram, s | `stage` | Time per stage: `git_sync`, `rules`, `render_base`, `render_candidate`, `compare`, `scan` |
+| `tallyman.stage.errors` | counter | `stage` | Which stage failed when there was no verdict |
+| `tallyman.changes.unexpected` | counter | `app`, `object.kind` | Changed fields that matched no ignore rule |
+| `tallyman.changes.ignored` | counter | `rule` | Changed fields each ignore rule let through |
+| `tallyman.secrets.excluded` | counter | `app` | Secret objects left out of the comparison |
+| `tallyman.leaks.redacted` | counter | `app` | Changes whose values gitleaks redacted |
+| `http.server.request.duration` | histogram, s | method, `http.route`, status | Requests to `/validate` and `/healthz` |
+| `http.client.request.duration` | histogram, s | server, status | Calls to the Argo CD API |
+| `go.*` | | | Go runtime: memory, goroutines, GC |
+
+Every metric carries `service.name` (`tallyman`), `service.version` and `service.instance.id` (the pod
+name). Object names, field paths and commit ids are never attributes.
+
 ## Layout
 
 - `internal/diff` rule engine; `internal/git` go-git mirror; `internal/argo` Argo CD client;

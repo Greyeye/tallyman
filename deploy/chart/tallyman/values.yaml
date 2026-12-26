@@ -27,3 +27,16 @@ existingSecret: tallyman
 resources:
   requests: { cpu: 50m, memory: 128Mi }
   limits: { memory: 512Mi }
+
+# OpenTelemetry metrics (see the README for the list). Off by default.
+metrics:
+  # none, otlp (push to a collector) or prometheus (serve /metrics).
+  exporter: none
+  # otlp: the collector, e.g. http://otel-collector.monitoring.svc:4318
+  otlpEndpoint: ""
+  # otlp: http/protobuf (usually port 4318) or grpc (4317).
+  otlpProtocol: http/protobuf
+  # prometheus: the port /metrics is served on, also added to the Service.
+  prometheusPort: 9464
+  # More OTEL_* variables, e.g. OTEL_RESOURCE_ATTRIBUTES or OTEL_EXPORTER_OTLP_HEADERS.
+  extraEnv: []

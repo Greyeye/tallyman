@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/greyeye/tallyman/internal/server"
+	"github.com/greyeye/tallyman/internal/telemetry"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
@@ -23,15 +25,30 @@ func newServe() *cobra.Command {
 			if v.GetString("token") == "" {
 				return errors.New("token is required (set TALLYMAN_TOKEN)")
 			}
-			svc, err := buildService()
+			log := logger()
+			// Off unless OTEL_METRICS_EXPORTER is set; see internal/telemetry.
+			mp, shutdownMetrics, err := telemetry.Setup(c.Context(), Version)
 			if err != nil {
 				return err
 			}
-			log := logger()
+			defer func() {
+				sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := shutdownMetrics(sctx); err != nil {
+					log.Warn("flushing metrics", "err", err)
+				}
+			}()
+			if telemetry.Enabled() {
+				log.Info("metrics on", "exporter", os.Getenv("OTEL_METRICS_EXPORTER"))
+			}
+			svc, err := buildService(mp)
+			if err != nil {
+				return err
+			}
 			timeout := v.GetDuration("timeout")
 			srv := &http.Server{
 				Addr:              v.GetString("listen"),
-				Handler:           server.Handler(svc, v.GetString("token"), timeout, log),
+				Handler:           server.Instrumented(server.Handler(svc, v.GetString("token"), timeout, log), mp),
 				ReadHeaderTimeout: 5 * time.Second,
 				ReadTimeout:       10 * time.Second,
 				WriteTimeout:      timeout + 10*time.Second,

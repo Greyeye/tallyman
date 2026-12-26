@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"go.opentelemetry.io/otel/metric/noop"
 )
 
 func newValidate() *cobra.Command {
@@ -15,7 +16,8 @@ func newValidate() *cobra.Command {
 		PreRunE: func(c *cobra.Command, _ []string) error { return bind(c) },
 		RunE: func(c *cobra.Command, _ []string) error {
 			v := viper.GetViper()
-			svc, err := buildService()
+			// A one-off run: nothing would scrape or flush its metrics.
+			svc, err := buildService(noop.NewMeterProvider())
 			if err != nil {
 				return err
 			}

@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/greyeye/tallyman/internal/diff"
 	"github.com/greyeye/tallyman/internal/git"
 	"github.com/greyeye/tallyman/internal/leak"
+	"github.com/greyeye/tallyman/internal/telemetry"
 )
 
 // Renderer returns the rendered manifests of an app at a revision.
@@ -28,6 +30,7 @@ type Service struct {
 	Scanner   leak.Scanner
 	RulesPath string // path of the rules file inside the repo
 	DefaultNS string
+	Metrics   *telemetry.Metrics // nil records nothing
 }
 
 // Response is the API result.
@@ -49,41 +52,77 @@ type Response struct {
 // Run validates the candidate commit of app. A returned error means the
 // validator itself failed; it is never a verdict.
 func (s *Service) Run(ctx context.Context, app, candidate string) (*Response, error) {
-	snap, err := s.Git.Sync(ctx, candidate)
+	done := s.Metrics.Started(ctx, app)
+	out, err := s.run(ctx, app, candidate)
+	if err != nil {
+		done("error")
+		return nil, err
+	}
+	done(out.Result)
+	return out, nil
+}
+
+func (s *Service) run(ctx context.Context, app, candidate string) (*Response, error) {
+	var snap *git.Snapshot
+	err := s.stage(ctx, telemetry.StageGitSync, func() (err error) {
+		snap, err = s.Git.Sync(ctx, candidate)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
+
 	var rules *diff.Rules
 	if s.RulesPath != "" {
-		data, err := snap.ReadFile(snap.Head, s.RulesPath)
+		err := s.stage(ctx, telemetry.StageRules, func() error {
+			data, err := snap.ReadFile(snap.Head, s.RulesPath)
+			if err != nil {
+				return fmt.Errorf("rules: %w", err)
+			}
+			rules, err = diff.ParseRules(data)
+			return err
+		})
 		if err != nil {
-			return nil, fmt.Errorf("rules: %w", err)
-		}
-		if rules, err = diff.ParseRules(data); err != nil {
 			return nil, err
 		}
 	}
 
-	baseDocs, err := s.Argo.Manifests(ctx, app, snap.Head)
-	if err != nil {
+	var baseDocs, candDocs []string
+	if err := s.stage(ctx, telemetry.StageRenderBase, func() (err error) {
+		baseDocs, err = s.Argo.Manifests(ctx, app, snap.Head)
+		return err
+	}); err != nil {
 		return nil, err
 	}
-	candDocs, err := s.Argo.Manifests(ctx, app, snap.Candidate)
-	if err != nil {
+	if err := s.stage(ctx, telemetry.StageRenderCandidate, func() (err error) {
+		candDocs, err = s.Argo.Manifests(ctx, app, snap.Candidate)
+		return err
+	}); err != nil {
 		return nil, err
-	}
-	base, err := diff.ParseManifests(baseDocs)
-	if err != nil {
-		return nil, fmt.Errorf("base: %w", err)
-	}
-	cand, err := diff.ParseManifests(candDocs)
-	if err != nil {
-		return nil, fmt.Errorf("candidate: %w", err)
 	}
 
-	res := diff.Compare(base, cand, diff.Options{DefaultNamespace: s.DefaultNS, Rules: rules})
+	var res *diff.Result
+	if err := s.stage(ctx, telemetry.StageCompare, func() error {
+		base, err := diff.ParseManifests(baseDocs)
+		if err != nil {
+			return fmt.Errorf("base: %w", err)
+		}
+		cand, err := diff.ParseManifests(candDocs)
+		if err != nil {
+			return fmt.Errorf("candidate: %w", err)
+		}
+		res = diff.Compare(base, cand, diff.Options{DefaultNamespace: s.DefaultNS, Rules: rules})
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
 	// Redact first: the reasons quote values, so they are built afterwards.
-	secrets := s.scan(res)
+	var secrets []string
+	_ = s.stage(ctx, telemetry.StageScan, func() error {
+		secrets = s.scan(res)
+		return nil
+	})
 	reasons := append(res.Summarize(), secrets...)
 	if !snap.CandidateOnHead {
 		reasons = append(reasons, "main has moved since the candidate was made")
@@ -97,7 +136,51 @@ func (s *Service) Run(ctx context.Context, app, candidate string) (*Response, er
 		out.Result = "review"
 	}
 	out.Markdown = markdown(out)
+	s.record(ctx, app, res, len(secrets), snap.CandidateOnHead)
 	return out, nil
+}
+
+// stage runs f and records how long it took and whether it failed.
+func (s *Service) stage(ctx context.Context, name string, f func() error) error {
+	start := time.Now()
+	err := f()
+	s.Metrics.Stage(ctx, name, time.Since(start), err)
+	return err
+}
+
+// record counts what a finished comparison found.
+func (s *Service) record(ctx context.Context, app string, res *diff.Result, redacted int, onHead bool) {
+	m := s.Metrics
+	if m == nil {
+		return
+	}
+	for reason, hit := range map[string]bool{
+		telemetry.ReasonUnexpectedChange: len(res.Changes) > 0,
+		telemetry.ReasonObjectAdded:      len(res.Added) > 0,
+		telemetry.ReasonObjectRemoved:    len(res.Removed) > 0,
+		telemetry.ReasonPossibleSecret:   redacted > 0,
+		telemetry.ReasonMainMoved:        !onHead,
+	} {
+		if hit {
+			m.Reason(ctx, app, reason)
+		}
+	}
+	byKind := map[string]int64{}
+	for _, ch := range res.Changes {
+		byKind[ch.Kind]++
+	}
+	for kind, n := range byKind {
+		m.Unexpected(ctx, app, kind, n)
+	}
+	byRule := map[string]int64{}
+	for _, ch := range res.Ignored {
+		byRule[ch.Rule]++
+	}
+	for rule, n := range byRule {
+		m.Ignored(ctx, rule, n)
+	}
+	m.SecretsExcluded(ctx, app, int64(len(res.Excluded)))
+	m.LeaksRedacted(ctx, app, int64(redacted))
 }
 
 // scan checks every value that will leave the service. Each value is scanned

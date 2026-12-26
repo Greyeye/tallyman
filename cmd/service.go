@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"time"
 
@@ -11,9 +12,12 @@ import (
 	"github.com/greyeye/tallyman/internal/argo"
 	"github.com/greyeye/tallyman/internal/git"
 	"github.com/greyeye/tallyman/internal/leak"
+	"github.com/greyeye/tallyman/internal/telemetry"
 	"github.com/greyeye/tallyman/internal/validate"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // serviceFlags are shared by serve and validate. Tokens are read from the
@@ -34,7 +38,9 @@ func serviceFlags(c *cobra.Command) {
 	f.Bool("no-leak-scan", false, "skip the gitleaks scan (not for production)")
 }
 
-func buildService() (*validate.Service, error) {
+// buildService wires a validation service. mp receives its metrics; pass a
+// no-op provider when there is nowhere to send them.
+func buildService(mp metric.MeterProvider) (*validate.Service, error) {
 	v := viper.GetViper()
 	for _, k := range []string{"repo-url", "argocd-url", "argocd-token"} {
 		if v.GetString(k) == "" {
@@ -61,12 +67,20 @@ func buildService() (*validate.Service, error) {
 		}
 		sc = s
 	}
+	metrics, err := telemetry.NewMetrics(mp)
+	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+	ac := argo.New(v.GetString("argocd-url"), v.GetString("argocd-token"), v.GetDuration("timeout"))
+	// http.client.request.duration for calls to Argo CD, by status code.
+	ac.HTTP.Transport = otelhttp.NewTransport(http.DefaultTransport, otelhttp.WithMeterProvider(mp))
 	return &validate.Service{
 		Git:       repo,
-		Argo:      argo.New(v.GetString("argocd-url"), v.GetString("argocd-token"), v.GetDuration("timeout")),
+		Argo:      ac,
 		Scanner:   sc,
 		RulesPath: v.GetString("rules-path"),
 		DefaultNS: v.GetString("namespace"),
+		Metrics:   metrics,
 	}, nil
 }
 

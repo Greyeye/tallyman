@@ -36,7 +36,23 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret }}, key: argocd-token}}
             - name: TALLYMAN_GIT_TOKEN
               valueFrom: {secretKeyRef: {name: {{ .Values.existingSecret }}, key: git-token, optional: true}}
-          ports: [{name: http, containerPort: 8080}]
+            - {name: OTEL_METRICS_EXPORTER, value: {{ .Values.metrics.exporter | quote }}}
+            {{- if eq .Values.metrics.exporter "otlp" }}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ required "metrics.otlpEndpoint is required when metrics.exporter is otlp" .Values.metrics.otlpEndpoint | quote }}}
+            - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: {{ .Values.metrics.otlpProtocol | quote }}}
+            {{- end }}
+            {{- if eq .Values.metrics.exporter "prometheus" }}
+            - {name: OTEL_EXPORTER_PROMETHEUS_HOST, value: "0.0.0.0"}
+            - {name: OTEL_EXPORTER_PROMETHEUS_PORT, value: {{ .Values.metrics.prometheusPort | quote }}}
+            {{- end }}
+            {{- with .Values.metrics.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - {name: http, containerPort: 8080}
+            {{- if eq .Values.metrics.exporter "prometheus" }}
+            - {name: metrics, containerPort: {{ .Values.metrics.prometheusPort }}}
+            {{- end }}
           readinessProbe: {httpGet: {path: /healthz, port: http}}
           livenessProbe: {httpGet: {path: /healthz, port: http}}
           securityContext:
@@ -57,4 +73,8 @@ metadata:
   name: {{ .Release.Name }}
 spec:
   selector: {app.kubernetes.io/name: tallyman, app.kubernetes.io/instance: {{ .Release.Name }}}
-  ports: [{name: http, port: 80, targetPort: http}]
+  ports:
+    - {name: http, port: 80, targetPort: http}
+    {{- if eq .Values.metrics.exporter "prometheus" }}
+    - {name: metrics, port: {{ .Values.metrics.prometheusPort }}, targetPort: metrics}
+    {{- end }}

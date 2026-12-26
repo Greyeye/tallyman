@@ -11,6 +11,7 @@ import (
 // Change is one differing field.
 type Change struct {
 	Object string `json:"object"`
+	Kind   string `json:"kind"` // the object's kind, e.g. Deployment
 	Path   string `json:"path"`
 	Old    any    `json:"old,omitempty"`
 	New    any    `json:"new,omitempty"`
@@ -184,7 +185,7 @@ func objectChanges(id ID, b, c Object) []Change {
 		if !inB {
 			segs = lc.path
 		}
-		ch := Change{Object: id.String(), Path: k, segs: segs}
+		ch := Change{Object: id.String(), Kind: id.Kind, Path: k, segs: segs}
 		if inB {
 			ch.Old = lb.value
 		}
