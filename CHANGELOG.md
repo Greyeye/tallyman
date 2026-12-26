@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0](https://github.com/Greyeye/tallyman/compare/v0.4.0...v0.5.0) (2026-12-26)
+
+
+### Features
+
+* serve HTTPS from a mounted certificate, reloaded when it changes ([e0b6608](https://github.com/Greyeye/tallyman/commit/e0b660869f77a7d77243167a0131a2682e27b7b2ec0c30bcd57d52186ed5adbd))
+* serve HTTPS from a mounted certificate, reloaded when it changes ([4e648e6](https://github.com/Greyeye/tallyman/commit/4e648e6c71f148da02cf74e60aecf86bfd3f430f6c651a4aaba03fca494acd38))
+
+
+### Bug Fixes
+
+* leave the TLS certificate to the deployer, not the chart ([c8ff733](https://github.com/Greyeye/tallyman/commit/c8ff7331688a0244c570f717a4aa2728b8400cce2501028f72b130508b2fa102))
+
 ## [0.4.0](https://github.com/Greyeye/tallyman/compare/v0.3.0...v0.4.0) (2026-12-26)
 
 
