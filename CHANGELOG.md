@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/Greyeye/tallyman/compare/v0.3.0...v0.4.0) (2026-12-26)
+
+
+### Features
+
+* read manifests from Argo CD over gRPC with its Go client ([ae7f8de](https://github.com/Greyeye/tallyman/commit/ae7f8dea8883320d61c93b0ae9006fcc5ea5a16b71f1fe61177a7ee2d14e24c6))
+
 ## [0.3.0](https://github.com/Greyeye/tallyman/compare/v0.2.0...v0.3.0) (2026-12-26)
 
 
