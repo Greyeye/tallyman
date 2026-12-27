@@ -72,6 +72,12 @@
       ]
     },
     {
+      "description": "Only direct Go modules. Renovate skips indirect ones by default, but its security fixes do not, and an indirect bump can fight what the direct dependency pins (#12). Vulnerable indirect modules show up as Trivy and govulncheck alerts instead.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["indirect"],
+      "enabled": false
+    },
+    {
       "description": "The chart's own image tag follows appVersion, set by the release",
       "matchPackageNames": ["ghcr.io/greyeye/tallyman"],
       "enabled": false
