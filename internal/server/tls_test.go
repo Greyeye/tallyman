@@ -144,7 +144,7 @@ func TestServeTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: Handler(nil, "tok", time.Second, nil), TLSConfig: cfg}
+	srv := &http.Server{Handler: Handler(nil, Options{Token: "tok", Timeout: time.Second}), TLSConfig: cfg}
 	go func() { _ = srv.ServeTLS(lis, "", "") }()
 	t.Cleanup(func() { _ = srv.Close() })
 

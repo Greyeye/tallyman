@@ -12,7 +12,8 @@ spec:
       labels: {app.kubernetes.io/name: tallyman, app.kubernetes.io/instance: {{ .Release.Name }}}
     spec:
       serviceAccountName: {{ include "tallyman.serviceAccountName" . }}
-      automountServiceAccountToken: false
+      # Only the Kargo promotion check talks to the Kubernetes API.
+      automountServiceAccountToken: {{ .Values.kargo.verify }}
       securityContext:
         runAsNonRoot: true
         runAsUser: {{ .Values.runAsUser }}
@@ -32,6 +33,12 @@ spec:
             - {name: TALLYMAN_NAMESPACE, value: {{ .Values.config.namespace | quote }}}
             - {name: TALLYMAN_TIMEOUT, value: {{ .Values.config.timeout | quote }}}
             - {name: TALLYMAN_LOG_LEVEL, value: {{ .Values.config.logLevel | quote }}}
+            {{- if .Values.kargo.verify }}
+            - {name: TALLYMAN_KARGO_VERIFY, value: "true"}
+            - {name: TALLYMAN_KARGO_MAX_AGE, value: {{ .Values.kargo.maxAge | quote }}}
+            - {name: TALLYMAN_KARGO_APP, value: {{ .Values.kargo.app | quote }}}
+            - {name: TALLYMAN_KARGO_BRANCH, value: {{ .Values.kargo.branch | quote }}}
+            {{- end }}
             {{- if .Values.tls.enabled }}
             - {name: TALLYMAN_LISTEN, value: ":8443"}
             - {name: TALLYMAN_TLS_CERT_FILE, value: /tls/tls.crt}

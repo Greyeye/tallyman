@@ -29,3 +29,5 @@ jobs:
         run: |
           helm lint deploy/chart/tallyman --set config.repoURL=https://example.com/repo.git
           helm template t deploy/chart/tallyman --set config.repoURL=https://example.com/repo.git > /dev/null
+          helm template t deploy/chart/tallyman --set config.repoURL=https://example.com/repo.git \
+            --set kargo.verify=true --set 'kargo.projects={a,b}' --set tls.enabled=true > /dev/null

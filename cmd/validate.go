@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/greyeye/tallyman/internal/validate"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"go.opentelemetry.io/otel/metric/noop"
@@ -23,7 +24,7 @@ func newValidate() *cobra.Command {
 			}
 			ctx, cancel := contextWithTimeout(c, v)
 			defer cancel()
-			res, err := svc.Run(ctx, v.GetString("app"), v.GetString("candidate"))
+			res, err := svc.Run(ctx, validate.Request{App: v.GetString("app"), Candidate: v.GetString("candidate")})
 			if err != nil {
 				return err
 			}

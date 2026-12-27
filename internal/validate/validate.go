@@ -4,6 +4,7 @@ package validate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -20,7 +21,16 @@ type Renderer interface {
 
 // Syncer fetches the repo and resolves the candidate.
 type Syncer interface {
-	Sync(ctx context.Context, candidate string) (*git.Snapshot, error)
+	Sync(ctx context.Context, candidate, onBranch string) (*git.Snapshot, error)
+}
+
+// Request names what to validate.
+type Request struct {
+	App       string // Argo CD application
+	Candidate string // commit id
+	// Branch, when set, must point at Candidate; otherwise the request is
+	// refused with an error wrapping git.ErrNotBranchTip.
+	Branch string
 }
 
 // Service holds everything a validation needs.
@@ -49,11 +59,15 @@ type Response struct {
 	Markdown string `json:"markdown"`
 }
 
-// Run validates the candidate commit of app. A returned error means the
-// validator itself failed; it is never a verdict.
-func (s *Service) Run(ctx context.Context, app, candidate string) (*Response, error) {
-	done := s.Metrics.Started(ctx, app)
-	out, err := s.run(ctx, app, candidate)
+// Run validates the candidate commit of the app. A returned error means the
+// validator itself failed, or the request was refused; it is never a verdict.
+func (s *Service) Run(ctx context.Context, req Request) (*Response, error) {
+	done := s.Metrics.Started(ctx, req.App)
+	out, err := s.run(ctx, req)
+	if errors.Is(err, git.ErrNotBranchTip) {
+		done(telemetry.ResultRefused) // counted by the caller as a refusal
+		return nil, err
+	}
 	if err != nil {
 		done("error")
 		return nil, err
@@ -62,10 +76,11 @@ func (s *Service) Run(ctx context.Context, app, candidate string) (*Response, er
 	return out, nil
 }
 
-func (s *Service) run(ctx context.Context, app, candidate string) (*Response, error) {
+func (s *Service) run(ctx context.Context, req Request) (*Response, error) {
+	app := req.App
 	var snap *git.Snapshot
 	err := s.stage(ctx, telemetry.StageGitSync, func() (err error) {
-		snap, err = s.Git.Sync(ctx, candidate)
+		snap, err = s.Git.Sync(ctx, req.Candidate, req.Branch)
 		return err
 	})
 	if err != nil {
@@ -144,7 +159,11 @@ func (s *Service) run(ctx context.Context, app, candidate string) (*Response, er
 func (s *Service) stage(ctx context.Context, name string, f func() error) error {
 	start := time.Now()
 	err := f()
-	s.Metrics.Stage(ctx, name, time.Since(start), err)
+	failed := err
+	if errors.Is(err, git.ErrNotBranchTip) {
+		failed = nil // a refused request, not a failed stage
+	}
+	s.Metrics.Stage(ctx, name, time.Since(start), failed)
 	return err
 }
 

@@ -3,6 +3,7 @@ package validate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -161,7 +162,7 @@ func setup(t *testing.T, of formatcfg.ObjectFormat) (*origin, plumbing.Hash) {
 
 func run(t *testing.T, s *Service, sha string) *Response {
 	t.Helper()
-	r, err := s.Run(context.Background(), "app-test", sha)
+	r, err := s.Run(context.Background(), Request{App: "app-test", Candidate: sha})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,10 +254,34 @@ func TestSecretsExcludedAndLeaksRedacted(t *testing.T) {
 	})
 }
 
+func TestCandidateMustBeBranchTip(t *testing.T) {
+	eachFormat(t, func(t *testing.T, of formatcfg.ObjectFormat) {
+		o, base := setup(t, of)
+		o.branch("candidate/app/p5", base)
+		first := o.commit("bump", map[string]string{"apps/app.yaml": manifest("app-1.0.1", "ghcr.io/x/app:1.0.1", 80)})
+		tip := o.commit("bump again", map[string]string{"apps/app.yaml": manifest("app-1.0.2", "ghcr.io/x/app:1.0.2", 80)})
+		o.checkout("main")
+		s := service(t, o)
+
+		if _, err := s.Run(context.Background(), Request{App: "app-test", Candidate: tip, Branch: "candidate/app/p5"}); err != nil {
+			t.Fatalf("tip of its branch: %v", err)
+		}
+		for label, req := range map[string]Request{
+			"older commit":   {App: "app-test", Candidate: first, Branch: "candidate/app/p5"},
+			"main's commit":  {App: "app-test", Candidate: base.String(), Branch: "candidate/app/p5"},
+			"missing branch": {App: "app-test", Candidate: tip, Branch: "candidate/app/nope"},
+		} {
+			if _, err := s.Run(context.Background(), req); !errors.Is(err, git.ErrNotBranchTip) {
+				t.Errorf("%s: got %v, want ErrNotBranchTip", label, err)
+			}
+		}
+	})
+}
+
 func TestUnknownCandidateIsAnError(t *testing.T) {
 	eachFormat(t, func(t *testing.T, of formatcfg.ObjectFormat) {
 		o, base := setup(t, of)
-		_, err := service(t, o).Run(context.Background(), "app-test", strings.Repeat("a", len(base.String())))
+		_, err := service(t, o).Run(context.Background(), Request{App: "app-test", Candidate: strings.Repeat("a", len(base.String()))})
 		if err == nil {
 			t.Fatal("want error, not a verdict")
 		}

@@ -56,6 +56,34 @@ The response (`POST /validate` body `{"app": "...", "candidate": "<sha>"}`):
 
 Values that [Betterleaks](https://github.com/betterleaks/betterleaks) flags, including secrets inside base64, hex or URL-encoded text, are replaced with `[REDACTED]` everywhere, including `reasons` and `markdown`.
 
+### Checking the Kargo promotion
+
+The token only says the caller may use Tallyman. With `serve --kargo-verify` (chart:
+`kargo.verify: true`), a request must also name the Kargo promotion it comes from:
+
+```json
+{"project": "httpbin", "promotion": "test.01mar9s9cw8ntvcdy5htze8csw.b49b74e", "candidate": "<sha>"}
+```
+
+Tallyman reads that Promotion through the Kubernetes API and refuses the request with HTTP 403
+unless:
+
+- the Promotion exists in the project's namespace, and is `Pending` or `Running`;
+- it started less than `--kargo-max-age` ago (default `1h`);
+- the candidate is the tip of the promotion's branch, `--kargo-branch` (default
+  `candidate/{project}-{stage}/{promotion}`), and matches the commit the promotion recorded for
+  that branch, when Kargo has written it yet.
+
+The app comes from the promotion, `--kargo-app` (default `{project}-{stage}`), not from the
+caller; an `app` in the request must match it. So a stolen token can only ask about a promotion
+running at that moment, and gets the answer that promotion would get: not another app, another
+project or an old commit.
+
+Tallyman needs `get` on `promotions.kargo.akuity.io` in each project's namespace. The chart makes
+a Role and RoleBinding for each name in `kargo.projects`, and mounts the ServiceAccount token
+only when `kargo.verify` is on. Send 403 to Kargo's `failureExpression`, so a refused request
+fails the promotion instead of being retried.
+
 ## Metrics
 
 `serve` can export OpenTelemetry metrics. They are **off** unless `OTEL_METRICS_EXPORTER` names an
@@ -83,6 +111,7 @@ In the chart, set `metrics.exporter` (and `metrics.otlpEndpoint` for OTLP); `pro
 | `tallyman.changes.ignored` | counter | `rule` | Changed fields each ignore rule let through |
 | `tallyman.secrets.excluded` | counter | `app` | Secret objects left out of the comparison |
 | `tallyman.leaks.redacted` | counter | `app` | Changes whose values Betterleaks redacted |
+| `tallyman.requests.refused` | counter | `reason` | Requests refused before any verdict, so not in `tallyman.validations`: `unauthorized` (401), `bad_request` (400), and with `--kargo-verify` (403) `promotion_not_found`, `project_not_allowed`, `promotion_finished`, `promotion_too_old`, `promotion_without_stage`, `commit_mismatch`, `app_mismatch`, `not_branch_tip` |
 | `http.server.request.duration` | histogram, s | method, `http.route`, status | Requests to `/validate` and `/healthz` |
 | `go.*` | | | Go runtime: memory, goroutines, GC |
 
@@ -92,7 +121,8 @@ name). Object names, field paths and commit ids are never attributes.
 ## Layout
 
 - `internal/diff` rule engine; `internal/git` go-git mirror; `internal/argo` Argo CD client;
-  `internal/leak` Betterleaks; `internal/validate` pipeline; `internal/server` HTTP.
+  `internal/leak` Betterleaks; `internal/kargo` promotion check; `internal/validate` pipeline;
+  `internal/server` HTTP.
 - `deploy/chart/tallyman` Helm chart. A release publishes the image `ghcr.io/greyeye/tallyman:vX.Y.Z`
   and the chart `oci://ghcr.io/greyeye/charts/tallyman` version `X.Y.Z`.
 - `examples/` rules file and a draft Kargo PromotionTask.

@@ -47,6 +47,22 @@ metrics:
   # More OTEL_* variables, e.g. OTEL_RESOURCE_ATTRIBUTES or OTEL_EXPORTER_OTLP_HEADERS.
   extraEnv: []
 
+# Accept only requests from a Kargo promotion that is running now. Tallyman
+# reads the Promotion through the Kubernetes API and takes the app and the
+# candidate branch from it. Callers must then send "project" and "promotion".
+kargo:
+  verify: false
+  # Refuse promotions that started longer ago than this; 0 for no limit.
+  maxAge: 1h
+  # The Argo CD app and the candidate branch of a promotion, from {project},
+  # {stage} and {promotion}. The branch must start with candidate/.
+  app: "{project}-{stage}"
+  branch: "candidate/{project}-{stage}/{promotion}"
+  # Kargo projects (namespaces) Tallyman may read Promotions in: the chart makes
+  # a Role (get promotions only) and a RoleBinding in each. Leave empty to
+  # manage that RBAC outside the chart.
+  projects: []
+
 # Serve HTTPS instead of HTTP: on container port 8443 and Service port 443
 # (named https). The certificate is reloaded when its Secret changes.
 tls:

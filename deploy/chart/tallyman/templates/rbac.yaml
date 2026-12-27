@@ -1,0 +1,30 @@
+{{- /* Lets the Kargo promotion check read Promotions: get only, so Tallyman
+cannot list them, and only in the projects named. */}}
+{{- range .Values.kargo.projects }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $.Release.Name }}-promotions
+  namespace: {{ . }}
+  labels: {app.kubernetes.io/name: tallyman, app.kubernetes.io/instance: {{ $.Release.Name }}}
+rules:
+  - apiGroups: [kargo.akuity.io]
+    resources: [promotions]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $.Release.Name }}-promotions
+  namespace: {{ . }}
+  labels: {app.kubernetes.io/name: tallyman, app.kubernetes.io/instance: {{ $.Release.Name }}}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $.Release.Name }}-promotions
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "tallyman.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}

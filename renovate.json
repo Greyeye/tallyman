@@ -81,6 +81,12 @@
       "description": "The chart's own image tag follows appVersion, set by the release",
       "matchPackageNames": ["ghcr.io/greyeye/tallyman"],
       "enabled": false
+    },
+    {
+      "description": "Kargo's api module has no tags: only commits of main, which may not match any Kargo release. Pin it by hand to the commit of the Kargo release the cluster runs",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/akuity/kargo/api"],
+      "enabled": false
     }
   ]
 }

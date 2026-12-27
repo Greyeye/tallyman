@@ -83,8 +83,13 @@ func (r *Repo) open(ctx context.Context) error {
 	return nil
 }
 
+// ErrNotBranchTip means the candidate is not the commit its branch points to.
+var ErrNotBranchTip = errors.New("candidate is not the tip of its branch")
+
 // Sync fetches the branch and candidate/* and resolves the candidate commit.
-func (r *Repo) Sync(ctx context.Context, candidate string) (*Snapshot, error) {
+// When onBranch is set, the candidate must be the tip of that branch, or Sync
+// returns an error wrapping ErrNotBranchTip.
+func (r *Repo) Sync(ctx context.Context, candidate, onBranch string) (*Snapshot, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -112,6 +117,15 @@ func (r *Repo) Sync(ctx context.Context, candidate string) (*Snapshot, error) {
 	id, ok := plumbing.FromHex(candidate)
 	if !ok {
 		return nil, fmt.Errorf("candidate %q is not a commit id", candidate)
+	}
+	if onBranch != "" {
+		ref, err := r.repo.Reference(plumbing.NewBranchReferenceName(onBranch), true)
+		if err != nil {
+			return nil, fmt.Errorf("%w: branch %s: %w", ErrNotBranchTip, onBranch, err)
+		}
+		if !ref.Hash().Equal(id) {
+			return nil, fmt.Errorf("%w: %s is at %s, not %s", ErrNotBranchTip, onBranch, ref.Hash(), candidate)
+		}
 	}
 	cand, err := r.repo.CommitObject(id)
 	if err != nil {

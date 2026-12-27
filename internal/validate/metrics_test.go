@@ -134,7 +134,7 @@ func TestMetricsForFailure(t *testing.T) {
 	o, base := setup(t, formatcfg.SHA1)
 	s := service(t, o)
 	reader := metered(t, s)
-	if _, err := s.Run(context.Background(), "app-test", strings.Repeat("a", len(base.String()))); err == nil {
+	if _, err := s.Run(context.Background(), Request{App: "app-test", Candidate: strings.Repeat("a", len(base.String()))}); err == nil {
 		t.Fatal("want error")
 	}
 	got := collect(t, reader)
@@ -149,9 +149,34 @@ func TestMetricsForFailure(t *testing.T) {
 	}
 }
 
+// A candidate that is not its branch's tip is a refused request, not a
+// validator failure: it must not show up as an error.
+func TestMetricsForNotBranchTip(t *testing.T) {
+	o, base := setup(t, formatcfg.SHA1)
+	o.branch("candidate/app/m3", base)
+	o.commit("bump", map[string]string{"apps/app.yaml": manifest("app-1.0.1", "ghcr.io/x/app:1.0.1", 80)})
+	o.checkout("main")
+	s := service(t, o)
+	reader := metered(t, s)
+	if _, err := s.Run(context.Background(), Request{App: "app-test", Candidate: base.String(), Branch: "candidate/app/m3"}); err == nil {
+		t.Fatal("want refusal")
+	}
+	got := collect(t, reader)
+	if n := got.sum("tallyman.validations", nil); n != 0 {
+		t.Errorf("validations: got %d, want 0", n)
+	}
+	if n := got.sum("tallyman.stage.errors", nil); n != 0 {
+		t.Errorf("stage errors: got %d, want 0", n)
+	}
+	if n := got.sum("tallyman.validations.active", nil); n != 0 {
+		t.Errorf("active: got %d, want 0", n)
+	}
+}
+
 func TestNilMetricsRecordNothing(t *testing.T) {
 	var m *telemetry.Metrics
 	m.Started(context.Background(), "a")("pass")
 	m.Stage(context.Background(), "s", 0, nil)
 	m.Reason(context.Background(), "a", "r")
+	m.Refused(context.Background(), "r")
 }
