@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.1](https://github.com/Greyeye/tallyman/compare/v0.6.0...v0.6.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* pass a candidate that is main itself ([f4f3afb](https://github.com/Greyeye/tallyman/commit/f4f3afb573e9dd08c3d25408a836c7e79d766a956424f7d7209203db3b8bde0a))
+* pass a candidate that is main itself ([6251008](https://github.com/Greyeye/tallyman/commit/62510081912b46811a0972d754f83fe16f242264e29f58985ced50dca57d9f32))
+
 ## [0.6.0](https://github.com/Greyeye/tallyman/compare/v0.5.2...v0.6.0) (2026-12-27)
 
 
