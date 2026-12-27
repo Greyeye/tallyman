@@ -5,8 +5,9 @@ import (
 
 	"encoding/json"
 	"fmt"
-	"sigs.k8s.io/yaml"
 	"strconv"
+
+	"sigs.k8s.io/yaml"
 )
 
 // Object is one rendered Kubernetes manifest.

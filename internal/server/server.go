@@ -23,7 +23,7 @@ type Runner interface {
 // Handler returns the HTTP handler. timeout bounds one validation.
 func Handler(r Runner, token string, timeout time.Duration, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("POST /validate", func(w http.ResponseWriter, req *http.Request) {
 		got := req.Header.Get("X-Tallyman-Token")
 		if token == "" || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
@@ -51,7 +51,9 @@ func Handler(r Runner, token string, timeout time.Duration, log *slog.Logger) ht
 		}
 		log.Info("validated", "app", in.App, "candidate", in.Candidate, "result", res.Result)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(res)
+		if err := json.NewEncoder(w).Encode(res); err != nil {
+			log.Warn("writing response", "app", in.App, "err", err)
+		}
 	})
 	return mux
 }

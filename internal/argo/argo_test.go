@@ -44,7 +44,7 @@ func serve(t *testing.T) string {
 	}
 	srv := grpc.NewServer()
 	applicationpkg.RegisterApplicationServiceServer(srv, &fakeArgo{})
-	go srv.Serve(lis)
+	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 	return "http://" + lis.Addr().String()
 }

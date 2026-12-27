@@ -57,7 +57,9 @@ func write(t *testing.T, path string, b []byte) {
 	}
 	// Some filesystems keep coarse modification times; make each write visible.
 	later := time.Now().Add(time.Duration(len(b)) * time.Millisecond)
-	os.Chtimes(path, later, later)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func serial(t *testing.T, cfg *tls.Config) int64 {
@@ -143,8 +145,8 @@ func TestServeTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &http.Server{Handler: Handler(nil, "tok", time.Second, nil), TLSConfig: cfg}
-	go srv.ServeTLS(lis, "", "")
-	t.Cleanup(func() { srv.Close() })
+	go func() { _ = srv.ServeTLS(lis, "", "") }()
+	t.Cleanup(func() { _ = srv.Close() })
 
 	pool := x509.NewCertPool()
 	pool.AddCert(cert)

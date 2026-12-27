@@ -1,0 +1,125 @@
+name: security
+
+# Results go to the repository's Security > Code scanning page as SARIF, one
+# category per tool. The schedule catches newly published vulnerabilities in
+# code that has not changed.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOLANGCI_LINT_VERSION: v2.16.0
+  GOVULNCHECK_VERSION: v1.11.0
+  TRIVY_VERSION: 0.77.0
+  # sha256 of trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz, from the release's
+  # checksums file. Trivy's own action and old release tags were hijacked in
+  # March 2026 (GHSA-69fq-xp46-6x23), so the binary is pinned by hash instead.
+  TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+
+jobs:
+  go:
+    name: golangci-lint and govulncheck
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      # actions/checkout cannot fetch SHA-256 repositories (actions/checkout#1843).
+      - name: Check out (SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c "http.extraheader=Authorization: basic $auth" fetch --quiet --depth=1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+      # The latest 1.27 patch, as the image's golang:1.27 builder uses: go.mod's
+      # "go 1.27.0" is the minimum, and scanning with it reports fixed stdlib bugs.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version: "1.27", check-latest: true }
+      # Built from source so the linters run on the same Go as the module needs;
+      # a prebuilt binary made with an older Go refuses newer code.
+      - name: Install tools
+        run: |
+          go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}"
+          go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+      - name: golangci-lint
+        run: golangci-lint run --output.text.path=stdout --output.sarif.path=golangci-lint.sarif ./...
+      # The SARIF format always exits 0: findings show up as alerts, not as a
+      # failed build. Some have no fixed version yet (e.g. in k8s.io/kubernetes).
+      # Code scanning rejects govulncheck's SARIF as is: a result can repeat a
+      # call stack, and the Argo CD client gives some results thousands of call
+      # paths (over the 10000 steps allowed). Keep 50 distinct paths per result.
+      - name: govulncheck
+        if: ${{ !cancelled() }}
+        run: |
+          govulncheck -format sarif ./... > govulncheck.raw.sarif
+          jq '.runs[].results[] |= (
+                (if .stacks then .stacks |= (unique | .[:50]) else . end)
+              | (if .codeFlows then .codeFlows |= .[:50] else . end))' \
+            govulncheck.raw.sarif > govulncheck.sarif
+      - name: Upload golangci-lint SARIF
+        if: ${{ !cancelled() && hashFiles('golangci-lint.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: golangci-lint.sarif
+          category: golangci-lint
+      - name: Upload govulncheck SARIF
+        if: ${{ !cancelled() && hashFiles('govulncheck.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: govulncheck.sarif
+          category: govulncheck
+
+  trivy:
+    name: trivy SBOM and vulnerabilities
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Check out (SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c "http.extraheader=Authorization: basic $auth" fetch --quiet --depth=1 origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+      - name: Install trivy
+        run: |
+          tgz="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$tgz" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${tgz}"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/$tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/$tgz" -C "$RUNNER_TEMP/trivy" trivy
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+      # One scan, two outputs: the CycloneDX SBOM of every module, and the
+      # vulnerabilities in them as SARIF (pointing at go.mod).
+      - name: Scan
+        run: |
+          trivy fs --quiet --scanners vuln --list-all-pkgs --format json --output trivy.json .
+          trivy convert --quiet --format cyclonedx --output sbom.cdx.json trivy.json
+          trivy convert --quiet --format sarif --output trivy.sarif trivy.json
+          trivy convert --quiet --format table trivy.json
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.cdx.json
+      - name: Upload trivy SARIF
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
