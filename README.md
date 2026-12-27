@@ -121,6 +121,18 @@ Commits to `main` use [conventional commits](https://www.conventionalcommits.org
 trigger a release. Needs the repo setting *Actions > General > Allow GitHub Actions to create and approve
 pull requests*.
 
+Each release also gets a CycloneDX SBOM of the published image per platform (`tallyman-<tag>-linux-amd64.cdx.json`
+and `-arm64`), attached to the GitHub release. Unlike the source SBOM from the `security` workflow, these
+include the distroless base image and the Go version the binary was built with. The amd64 SBOM is also
+attested to the image in ghcr.io:
+
+```sh
+gh attestation verify oci://ghcr.io/greyeye/tallyman:v0.5.1 -R Greyeye/tallyman \
+  --predicate-type https://cyclonedx.org/bom
+```
+
+To make them for an existing release: *Actions > release > Run workflow*, with the tag.
+
 ## Security scans
 
 The `security` workflow runs on every push to `main`, on pull requests and weekly. It uploads SARIF to
