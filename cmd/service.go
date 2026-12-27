@@ -35,7 +35,7 @@ func serviceFlags(c *cobra.Command) {
 	f.String("rules-path", "", "path of the ignore rules file inside the repo")
 	f.String("namespace", "", "namespace for objects that render without one")
 	f.Duration("timeout", 60*time.Second, "time limit for one validation")
-	f.Bool("no-leak-scan", false, "skip the gitleaks scan (not for production)")
+	f.Bool("no-leak-scan", false, "skip the Betterleaks scan (not for production)")
 }
 
 // buildService wires a validation service. mp receives its metrics; pass a
@@ -63,7 +63,7 @@ func buildService(mp metric.MeterProvider) (*validate.Service, error) {
 	if !v.GetBool("no-leak-scan") {
 		s, err := leak.New()
 		if err != nil {
-			return nil, fmt.Errorf("gitleaks: %w", err)
+			return nil, fmt.Errorf("betterleaks: %w", err)
 		}
 		sc = s
 	}

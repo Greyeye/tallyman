@@ -113,7 +113,7 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 	check(err)
 	out.leaksRedacted, err = m.Int64Counter("tallyman.leaks.redacted",
 		metric.WithUnit("{change}"),
-		metric.WithDescription("Changes whose values gitleaks flagged and redacted."))
+		metric.WithDescription("Changes whose values Betterleaks flagged and redacted."))
 	check(err)
 
 	if err := errors.Join(errs...); err != nil {
@@ -186,7 +186,7 @@ func (m *Metrics) SecretsExcluded(ctx context.Context, appName string, n int64) 
 	m.secretsExcluded.Add(ctx, n, app(appName))
 }
 
-// LeaksRedacted counts n changes whose values gitleaks redacted.
+// LeaksRedacted counts n changes whose values Betterleaks redacted.
 func (m *Metrics) LeaksRedacted(ctx context.Context, appName string, n int64) {
 	if m == nil || n == 0 {
 		return

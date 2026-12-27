@@ -1,14 +1,12 @@
-// Package leak finds secrets in text with gitleaks and redacts them.
+// Package leak finds secrets in text with Betterleaks and redacts them.
 package leak
 
 import (
-	"strings"
-	"sync"
-
-	"github.com/zricethezav/gitleaks/v8/detect"
+	"github.com/betterleaks/betterleaks/v2/redact"
 )
 
-const Redacted = "[REDACTED]"
+// Redacted replaces a value that holds a secret.
+const Redacted = redact.DefaultReplacement
 
 // Scanner redacts secrets from strings.
 type Scanner interface {
@@ -16,33 +14,29 @@ type Scanner interface {
 	Redact(s string) (string, bool)
 }
 
-type gitleaks struct {
-	mu sync.Mutex
-	d  *detect.Detector
+type betterleaks struct {
+	r *redact.Redactor
 }
 
-// New returns a scanner using the default gitleaks rules.
+// New returns a scanner using the default Betterleaks rules. It also finds
+// secrets inside encoded text (base64, hex, URL encoding), up to Betterleaks'
+// default depth.
 func New() (Scanner, error) {
-	d, err := detect.NewDetectorDefaultConfig()
+	r, err := redact.New(redact.WithReplacement(Redacted), redact.WithPrecompile())
 	if err != nil {
 		return nil, err
 	}
-	return &gitleaks{d: d}, nil
+	return &betterleaks{r: r}, nil
 }
 
-func (g *gitleaks) Redact(s string) (string, bool) {
-	g.mu.Lock()
-	findings := g.d.DetectString(s)
-	g.mu.Unlock()
-	found := false
-	for _, f := range findings {
-		if f.Secret == "" {
-			continue
-		}
-		found = true
-		s = strings.ReplaceAll(s, f.Secret, Redacted)
+// Redact fails closed: if the scan errors, the whole value counts as a secret.
+// A Redactor is safe for concurrent use, so no lock is needed.
+func (b *betterleaks) Redact(s string) (string, bool) {
+	out, err := b.r.String(s)
+	if err != nil {
+		return Redacted, true
 	}
-	return s, found
+	return out, out != s
 }
 
 // Noop never finds anything.
