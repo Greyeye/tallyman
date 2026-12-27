@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.0](https://github.com/Greyeye/tallyman/compare/v0.5.2...v0.6.0) (2026-12-27)
+
+
+### Features
+
+* count refused requests by reason ([7c7a025](https://github.com/Greyeye/tallyman/commit/7c7a025e6e151c9344be0a6dcb909cd5f45d85fef29fdea0c8e88b78cb8565b5))
+* refuse requests that do not come from a running Kargo promotion ([43ef42e](https://github.com/Greyeye/tallyman/commit/43ef42e67635cbc413e6e14322774f1fabeafb3d0da9d4caf09da40361df7f49))
+* refuse requests that do not come from a running Kargo promotion ([8b645d6](https://github.com/Greyeye/tallyman/commit/8b645d6c7e36c1692378e86df2f380faf5da8392a6b91f013704b78bb4aaa9d5))
+* scan for secrets with Betterleaks instead of gitleaks ([03654d9](https://github.com/Greyeye/tallyman/commit/03654d9df6c8135c3a7cbb9b0f62e05693845e44023708b0429d7207b9f7046e))
+* scan for secrets with Betterleaks instead of gitleaks ([3d2c328](https://github.com/Greyeye/tallyman/commit/3d2c32843fd4f14101acb1dca0ea1802576ab43d9584100ac6df8144b33b9f05))
+
 ## [0.5.2](https://github.com/Greyeye/tallyman/compare/v0.5.1...v0.5.2) (2026-12-27)
 
 
