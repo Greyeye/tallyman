@@ -75,8 +75,10 @@ spec:
         targetBranch: main
         title: "Review: promote ${{ ctx.project }} ${{ ctx.stage }} to ${{ chartFrom(vars.chartRepo, vars.chartName).Version }}"
         description: ${{ task.outputs.validate.markdown }}
+    # git-open-pr skips itself, with no output, when the branch has nothing
+    # to merge (the promotion changed nothing): then there is no PR to wait for.
     - uses: git-wait-for-pr
-      if: ${{ success() && task.outputs.validate?.result == 'review' }}
+      if: ${{ success() && task.outputs.validate?.result == 'review' && task.outputs['open-pr']?.pr != nil }}
       retry: {timeout: 72h, errorThreshold: 5}
       config:
         repoURL: ${{ vars.repoURL }}
