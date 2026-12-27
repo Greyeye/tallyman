@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/Greyeye/tallyman/compare/v0.5.0...v0.5.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** bump archive libraries past known vulnerabilities ([47c740f](https://github.com/Greyeye/tallyman/commit/47c740fdfbdaabfa4950ec813554e9742a29f32adb30f59f422aebe026918cb6))
+* **deps:** bump archive libraries past known vulnerabilities ([904b26b](https://github.com/Greyeye/tallyman/commit/904b26b72f3682d40477fec70b3ee56259f216d531fa3b9470768a9f9d459015))
+
 ## [0.5.0](https://github.com/Greyeye/tallyman/compare/v0.4.0...v0.5.0) (2026-12-26)
 
 
