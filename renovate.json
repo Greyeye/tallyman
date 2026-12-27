@@ -72,6 +72,12 @@
       ]
     },
     {
+      "description": "grpc-gateway v1 comes from Argo CD's generated gateway code and has no fixed v1 release. The v2 'fix' is a different module path, which breaks go.mod; only an Argo CD release can drop v1.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/grpc-ecosystem/grpc-gateway"],
+      "enabled": false
+    },
+    {
       "description": "The chart's own image tag follows appVersion, set by the release",
       "matchPackageNames": ["ghcr.io/greyeye/tallyman"],
       "enabled": false
