@@ -23,7 +23,7 @@ jobs:
           git checkout --quiet --detach FETCH_HEAD
           git log -1 --format='checked out %H'
       - uses: actions/setup-go@v5
-        with: { go-version-file: go.mod }
+        with: { go-version: "1.27", check-latest: true }
       - run: go vet ./... && go test ./...
       - name: Lint and render the chart
         run: |

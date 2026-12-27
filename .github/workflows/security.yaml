@@ -42,8 +42,10 @@ jobs:
           echo "::add-mask::$auth"
           git -c "http.extraheader=Authorization: basic $auth" fetch --quiet --depth=1 origin "$GITHUB_REF"
           git checkout --quiet --detach FETCH_HEAD
+      # The latest 1.27 patch, as the image's golang:1.27 builder uses: go.mod's
+      # "go 1.27.0" is the minimum, and scanning with it reports fixed stdlib bugs.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: go.mod }
+        with: { go-version: "1.27", check-latest: true }
       # Built from source so the linters run on the same Go as the module needs;
       # a prebuilt binary made with an older Go refuses newer code.
       - name: Install tools
@@ -54,9 +56,14 @@ jobs:
         run: golangci-lint run --output.text.path=stdout --output.sarif.path=golangci-lint.sarif ./...
       # The SARIF format always exits 0: findings show up as alerts, not as a
       # failed build. Some have no fixed version yet (e.g. in k8s.io/kubernetes).
+      # govulncheck can repeat a call stack in one result, which code scanning
+      # rejects as invalid SARIF, so duplicates are dropped.
       - name: govulncheck
         if: ${{ !cancelled() }}
-        run: govulncheck -format sarif ./... > govulncheck.sarif
+        run: |
+          govulncheck -format sarif ./... > govulncheck.raw.sarif
+          jq '.runs[].results[] |= (if .stacks then .stacks |= unique else . end)' \
+            govulncheck.raw.sarif > govulncheck.sarif
       - name: Upload golangci-lint SARIF
         if: ${{ !cancelled() && hashFiles('golangci-lint.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
