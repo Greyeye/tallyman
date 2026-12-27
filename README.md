@@ -54,7 +54,7 @@ The response (`POST /validate` body `{"app": "...", "candidate": "<sha>"}`):
 | `excluded` | Secrets, listed by name and never compared |
 | `markdown` | All of the above for people, e.g. as a PR description |
 
-Values that gitleaks flags are replaced with `[REDACTED]` everywhere, including `reasons` and `markdown`.
+Values that [Betterleaks](https://github.com/betterleaks/betterleaks) flags, including secrets inside base64, hex or URL-encoded text, are replaced with `[REDACTED]` everywhere, including `reasons` and `markdown`.
 
 ## Metrics
 
@@ -82,7 +82,7 @@ In the chart, set `metrics.exporter` (and `metrics.otlpEndpoint` for OTLP); `pro
 | `tallyman.changes.unexpected` | counter | `app`, `object.kind` | Changed fields that matched no ignore rule |
 | `tallyman.changes.ignored` | counter | `rule` | Changed fields each ignore rule let through |
 | `tallyman.secrets.excluded` | counter | `app` | Secret objects left out of the comparison |
-| `tallyman.leaks.redacted` | counter | `app` | Changes whose values gitleaks redacted |
+| `tallyman.leaks.redacted` | counter | `app` | Changes whose values Betterleaks redacted |
 | `http.server.request.duration` | histogram, s | method, `http.route`, status | Requests to `/validate` and `/healthz` |
 | `go.*` | | | Go runtime: memory, goroutines, GC |
 
@@ -92,7 +92,7 @@ name). Object names, field paths and commit ids are never attributes.
 ## Layout
 
 - `internal/diff` rule engine; `internal/git` go-git mirror; `internal/argo` Argo CD client;
-  `internal/leak` gitleaks; `internal/validate` pipeline; `internal/server` HTTP.
+  `internal/leak` Betterleaks; `internal/validate` pipeline; `internal/server` HTTP.
 - `deploy/chart/tallyman` Helm chart. A release publishes the image `ghcr.io/greyeye/tallyman:vX.Y.Z`
   and the chart `oci://ghcr.io/greyeye/charts/tallyman` version `X.Y.Z`.
 - `examples/` rules file and a draft Kargo PromotionTask.
@@ -144,6 +144,11 @@ The `security` workflow runs on every push to `main`, on pull requests and weekl
   CycloneDX SBOM, kept as the run's `sbom` artifact.
 
 Run the linter locally with `golangci-lint run ./...`.
+
+The `secrets` workflow scans the whole git history with Betterleaks on the same triggers and fails on any
+finding, with a table in the run summary and the redacted report as an artifact. Known test values are listed
+in `.betterleaksignore` as SHA-256 fingerprints, each with a reason. Locally:
+`betterleaks git . --redact --ignore-file .betterleaksignore`.
 
 ## Dependency updates
 

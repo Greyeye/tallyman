@@ -1,0 +1,6 @@
+# SHA-256 fingerprints of exact values the secrets workflow ignores everywhere,
+# including past commits. Each entry needs a reason.
+
+# AKIAZ7XQ3MBN5TWC2ERP: made-up AWS key ID in internal/validate and internal/leak
+# tests, planted to check that Tallyman redacts it.
+0769aa9115958af53da15caf7965381e23e4005cd25982a168c9979ef325f2d4
