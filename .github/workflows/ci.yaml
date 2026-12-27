@@ -22,7 +22,7 @@ jobs:
           git -c "http.extraheader=Authorization: basic $auth" fetch --quiet --depth=1 origin "$GITHUB_REF"
           git checkout --quiet --detach FETCH_HEAD
           git log -1 --format='checked out %H'
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with: { go-version: "1.27", check-latest: true }
       - run: go vet ./... && go test ./...
       - name: Lint and render the chart
