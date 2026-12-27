@@ -32,7 +32,7 @@ func newDiff() *cobra.Command {
 			}
 			var rules *diff.Rules
 			if p := v.GetString("rules"); p != "" {
-				data, err := os.ReadFile(p)
+				data, err := os.ReadFile(p) //nolint:gosec // reads the file the user named
 				if err != nil {
 					return err
 				}
@@ -73,7 +73,7 @@ func newDiff() *cobra.Command {
 }
 
 func load(path string) ([]diff.Object, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // reads the file the user named
 	if err != nil {
 		return nil, err
 	}

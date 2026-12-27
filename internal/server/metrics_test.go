@@ -47,7 +47,7 @@ func TestInstrumentedRecordsRouteAndStatus(t *testing.T) {
 			for _, dp := range m.Data.(metricdata.Histogram[float64]).DataPoints {
 				route, _ := dp.Attributes.Value("http.route")
 				status, _ := dp.Attributes.Value("http.response.status_code")
-				seen[route.AsString()+" "+status.Emit()] += dp.Count
+				seen[route.AsString()+" "+status.String()] += dp.Count
 			}
 		}
 	}

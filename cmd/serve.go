@@ -67,7 +67,9 @@ func newServe() *cobra.Command {
 				<-ctx.Done()
 				sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
-				srv.Shutdown(sctx)
+				if err := srv.Shutdown(sctx); err != nil {
+					log.Warn("shutdown", "err", err)
+				}
 			}()
 			if srv.TLSConfig != nil {
 				log.Info("listening", "addr", srv.Addr, "tls", true)

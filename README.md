@@ -120,3 +120,15 @@ Commits to `main` use [conventional commits](https://www.conventionalcommits.org
 `release` workflow publishes the image and the chart. Commits without a `feat:` or `fix:` prefix do not
 trigger a release. Needs the repo setting *Actions > General > Allow GitHub Actions to create and approve
 pull requests*.
+
+## Security scans
+
+The `security` workflow runs on every push to `main`, on pull requests and weekly. It uploads SARIF to
+*Security > Code scanning*, one category per tool:
+
+- `golangci-lint`, configured in `.golangci.yml`. Lint errors also fail the job.
+- `govulncheck`, which reports only vulnerabilities in code Tallyman actually calls.
+- `trivy`, which reports every module with a known vulnerability, called or not. The same scan writes a
+  CycloneDX SBOM, kept as the run's `sbom` artifact.
+
+Run the linter locally with `golangci-lint run ./...`.

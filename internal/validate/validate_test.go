@@ -65,11 +65,15 @@ func (o *origin) commit(msg string, files map[string]string) string {
 	o.t.Helper()
 	for p, c := range files {
 		full := filepath.Join(o.dir, p)
-		os.MkdirAll(filepath.Dir(full), 0o755)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			o.t.Fatal(err)
+		}
 		if err := os.WriteFile(full, []byte(c), 0o644); err != nil {
 			o.t.Fatal(err)
 		}
-		o.wt.Add(p)
+		if _, err := o.wt.Add(p); err != nil {
+			o.t.Fatal(err)
+		}
 	}
 	h, err := o.wt.Commit(msg, &gogit.CommitOptions{Author: &object.Signature{Name: "t", Email: "t@t"}})
 	if err != nil {
@@ -222,12 +226,12 @@ func TestMainMovedNeedsReview(t *testing.T) {
 
 func TestSecretsExcludedAndLeaksRedacted(t *testing.T) {
 	eachFormat(t, func(t *testing.T, of formatcfg.ObjectFormat) {
-		o, base := setup(t, of)
+		o, _ := setup(t, of)
 		secret := func(v string) string {
 			return "apiVersion: v1\nkind: Secret\nmetadata: {name: s}\ndata: {k: " + v + "}\n"
 		}
 		o.commit("with secret", map[string]string{"apps/app.yaml": manifest("app-1.0.0", "ghcr.io/x/app:1.0.0", 80, secret("YQ=="))})
-		base = o.head()
+		base := o.head()
 		o.branch("candidate/app/p4", base)
 		// Change the secret and add an AWS-style key to an env var.
 		leaky := manifest("app-1.0.0", "ghcr.io/x/app:1.0.0", 80, secret("Yg=="))
