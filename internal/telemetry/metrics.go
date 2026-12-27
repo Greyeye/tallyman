@@ -30,6 +30,19 @@ const (
 	ReasonMainMoved        = "main_moved"
 )
 
+// ResultRefused ends a validation that was refused rather than run: it is
+// counted by tallyman.requests.refused, not tallyman.validations.
+const ResultRefused = "refused"
+
+// Refusal reasons for requests turned away before any verdict, as counted by
+// tallyman.requests.refused. The Kargo check adds its own (see package kargo).
+const (
+	RefusedUnauthorized = "unauthorized"   // missing or wrong token
+	RefusedBadRequest   = "bad_request"    // malformed body
+	RefusedAppMismatch  = "app_mismatch"   // app is not the promotion's
+	RefusedNotBranchTip = "not_branch_tip" // candidate is not its branch's tip
+)
+
 // Validation stages, as timed by tallyman.stage.duration.
 const (
 	StageGitSync         = "git_sync"
@@ -52,6 +65,7 @@ type Metrics struct {
 	ignored         metric.Int64Counter
 	secretsExcluded metric.Int64Counter
 	leaksRedacted   metric.Int64Counter
+	refused         metric.Int64Counter
 }
 
 // NewMetrics creates Tallyman's instruments on mp.
@@ -116,6 +130,11 @@ func NewMetrics(mp metric.MeterProvider) (*Metrics, error) {
 		metric.WithDescription("Changes whose values Betterleaks flagged and redacted."))
 	check(err)
 
+	out.refused, err = m.Int64Counter("tallyman.requests.refused",
+		metric.WithUnit("{request}"),
+		metric.WithDescription("Requests refused before any verdict (HTTP 401, 400 or 403), by reason."))
+	check(err)
+
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -127,7 +146,8 @@ func app(a string) metric.MeasurementOption {
 }
 
 // Started counts a validation as in progress. Call the returned function with
-// the result ("pass", "review" or "error") when it ends.
+// the result ("pass", "review" or "error") when it ends, or ResultRefused when
+// the request was refused: then only the in-progress count changes.
 func (m *Metrics) Started(ctx context.Context, appName string) func(result string) {
 	if m == nil {
 		return func(string) {}
@@ -136,6 +156,9 @@ func (m *Metrics) Started(ctx context.Context, appName string) func(result strin
 	m.active.Add(ctx, 1)
 	return func(result string) {
 		m.active.Add(ctx, -1)
+		if result == ResultRefused {
+			return
+		}
 		opt := metric.WithAttributes(attribute.String(AttrApp, appName), attribute.String(AttrResult, result))
 		m.validations.Add(ctx, 1, opt)
 		m.duration.Record(ctx, time.Since(start).Seconds(), opt)
@@ -192,4 +215,13 @@ func (m *Metrics) LeaksRedacted(ctx context.Context, appName string, n int64) {
 		return
 	}
 	m.leaksRedacted.Add(ctx, n, app(appName))
+}
+
+// Refused counts one request refused for reason. reason must come from a
+// fixed set, never from the request.
+func (m *Metrics) Refused(ctx context.Context, reason string) {
+	if m == nil {
+		return
+	}
+	m.refused.Add(ctx, 1, metric.WithAttributes(attribute.String(AttrReason, reason)))
 }

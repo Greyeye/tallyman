@@ -81,7 +81,7 @@ func (p promos) Check(_ context.Context, project, promotion, _ string) (string, 
 		return "", "", p.err
 	}
 	if project != "httpbin" || promotion != "test.p1" {
-		return "", "", fmt.Errorf("%w: no promotion %s", kargo.ErrRejected, promotion)
+		return "", "", &kargo.RejectedError{Reason: kargo.ReasonNotFound}
 	}
 	return "httpbin-test", "candidate/httpbin-test/test.p1", nil
 }

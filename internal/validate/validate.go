@@ -4,6 +4,7 @@ package validate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -63,6 +64,10 @@ type Response struct {
 func (s *Service) Run(ctx context.Context, req Request) (*Response, error) {
 	done := s.Metrics.Started(ctx, req.App)
 	out, err := s.run(ctx, req)
+	if errors.Is(err, git.ErrNotBranchTip) {
+		done(telemetry.ResultRefused) // counted by the caller as a refusal
+		return nil, err
+	}
 	if err != nil {
 		done("error")
 		return nil, err
@@ -154,7 +159,11 @@ func (s *Service) run(ctx context.Context, req Request) (*Response, error) {
 func (s *Service) stage(ctx context.Context, name string, f func() error) error {
 	start := time.Now()
 	err := f()
-	s.Metrics.Stage(ctx, name, time.Since(start), err)
+	failed := err
+	if errors.Is(err, git.ErrNotBranchTip) {
+		failed = nil // a refused request, not a failed stage
+	}
+	s.Metrics.Stage(ctx, name, time.Since(start), failed)
 	return err
 }
 

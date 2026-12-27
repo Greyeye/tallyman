@@ -14,6 +14,7 @@ import (
 
 	"github.com/greyeye/tallyman/internal/git"
 	"github.com/greyeye/tallyman/internal/kargo"
+	"github.com/greyeye/tallyman/internal/telemetry"
 	"github.com/greyeye/tallyman/internal/validate"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/metric"
@@ -39,6 +40,8 @@ type Options struct {
 	// running now, and takes the app and candidate branch from it. Nil accepts
 	// any app the caller names.
 	Promotions PromotionChecker
+	// Metrics counts refused requests; nil records nothing.
+	Metrics *telemetry.Metrics
 }
 
 type request struct {
@@ -61,6 +64,7 @@ func Handler(r Runner, o Options) http.Handler {
 	mux.HandleFunc("POST /validate", func(w http.ResponseWriter, req *http.Request) {
 		got := req.Header.Get("X-Tallyman-Token")
 		if o.Token == "" || subtle.ConstantTimeCompare([]byte(got), []byte(o.Token)) != 1 {
+			o.Metrics.Refused(req.Context(), telemetry.RefusedUnauthorized)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -69,6 +73,7 @@ func Handler(r Runner, o Options) http.Handler {
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&in); err != nil || !shaRE.MatchString(in.Candidate) ||
 			(in.App != "" && !nameRE.MatchString(in.App)) {
+			o.Metrics.Refused(req.Context(), telemetry.RefusedBadRequest)
 			http.Error(w, "bad request: need app and a full candidate commit id (40 or 64 hex)", http.StatusBadRequest)
 			return
 		}
@@ -78,26 +83,28 @@ func Handler(r Runner, o Options) http.Handler {
 		vr := validate.Request{App: in.App, Candidate: in.Candidate}
 		if o.Promotions != nil {
 			if !nameRE.MatchString(in.Project) || !nameRE.MatchString(in.Promotion) {
+				o.Metrics.Refused(req.Context(), telemetry.RefusedBadRequest)
 				http.Error(w, "bad request: need the Kargo project and promotion", http.StatusBadRequest)
 				return
 			}
 			app, branch, err := o.Promotions.Check(ctx, in.Project, in.Promotion, in.Candidate)
 			if err == nil && in.App != "" && in.App != app {
-				err = fmt.Errorf("%w: promotion %s is for %s, not %s", kargo.ErrRejected, in.Promotion, app, in.App)
+				err = &appMismatch{fmt.Sprintf("promotion %s is for %s, not %s", in.Promotion, app, in.App)}
 			}
 			if err != nil {
-				refuse(w, log, err, "project", in.Project, "promotion", in.Promotion, "app", in.App)
+				refuse(w, log, o.Metrics, err, "project", in.Project, "promotion", in.Promotion, "app", in.App)
 				return
 			}
 			vr.App, vr.Branch = app, branch
 		} else if vr.App == "" {
+			o.Metrics.Refused(req.Context(), telemetry.RefusedBadRequest)
 			http.Error(w, "bad request: need app and a full candidate commit id (40 or 64 hex)", http.StatusBadRequest)
 			return
 		}
 
 		res, err := r.Run(ctx, vr)
 		if err != nil {
-			refuse(w, log, err, "app", vr.App, "candidate", vr.Candidate, "branch", vr.Branch)
+			refuse(w, log, o.Metrics, err, "app", vr.App, "candidate", vr.Candidate, "branch", vr.Branch)
 			return
 		}
 		log.Info("validated", "app", vr.App, "candidate", vr.Candidate, "promotion", in.Promotion, "result", res.Result)
@@ -112,9 +119,10 @@ func Handler(r Runner, o Options) http.Handler {
 // refuse answers a failed request. A request that does not match its
 // promotion is the caller's fault (403, final); anything else is the
 // validator's (502, so Kargo retries and never reads it as a verdict).
-func refuse(w http.ResponseWriter, log *slog.Logger, err error, attrs ...any) {
-	if errors.Is(err, kargo.ErrRejected) || errors.Is(err, git.ErrNotBranchTip) {
-		log.Warn("request refused", append(attrs, "err", err)...)
+func refuse(w http.ResponseWriter, log *slog.Logger, m *telemetry.Metrics, err error, attrs ...any) {
+	if reason := refusal(err); reason != "" {
+		m.Refused(context.Background(), reason)
+		log.Warn("request refused", append(attrs, "reason", reason, "err", err)...)
 		http.Error(w, "forbidden: "+err.Error(), http.StatusForbidden)
 		return
 	}
@@ -127,6 +135,27 @@ func refuse(w http.ResponseWriter, log *slog.Logger, err error, attrs ...any) {
 func Instrumented(h http.Handler, mp metric.MeterProvider) http.Handler {
 	return otelhttp.NewHandler(h, "tallyman", otelhttp.WithMeterProvider(mp))
 }
+
+// refusal returns why err refuses the request, or "" when it is the
+// validator's own failure.
+func refusal(err error) string {
+	var re *kargo.RejectedError
+	var am *appMismatch
+	switch {
+	case errors.As(err, &re):
+		return re.Reason
+	case errors.As(err, &am):
+		return telemetry.RefusedAppMismatch
+	case errors.Is(err, git.ErrNotBranchTip):
+		return telemetry.RefusedNotBranchTip
+	}
+	return ""
+}
+
+// appMismatch: the request names another app than its promotion's.
+type appMismatch struct{ msg string }
+
+func (e *appMismatch) Error() string { return "rejected: " + e.msg }
 
 var (
 	// Kubernetes object names: Argo CD apps, Kargo projects and promotions.

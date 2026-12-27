@@ -111,6 +111,7 @@ In the chart, set `metrics.exporter` (and `metrics.otlpEndpoint` for OTLP); `pro
 | `tallyman.changes.ignored` | counter | `rule` | Changed fields each ignore rule let through |
 | `tallyman.secrets.excluded` | counter | `app` | Secret objects left out of the comparison |
 | `tallyman.leaks.redacted` | counter | `app` | Changes whose values Betterleaks redacted |
+| `tallyman.requests.refused` | counter | `reason` | Requests refused before any verdict, so not in `tallyman.validations`: `unauthorized` (401), `bad_request` (400), and with `--kargo-verify` (403) `promotion_not_found`, `project_not_allowed`, `promotion_finished`, `promotion_too_old`, `promotion_without_stage`, `commit_mismatch`, `app_mismatch`, `not_branch_tip` |
 | `http.server.request.duration` | histogram, s | method, `http.route`, status | Requests to `/validate` and `/healthz` |
 | `go.*` | | | Go runtime: memory, goroutines, GC |
 

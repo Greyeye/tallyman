@@ -47,7 +47,7 @@ func newServe() *cobra.Command {
 				return err
 			}
 			timeout := v.GetDuration("timeout")
-			opts := server.Options{Token: v.GetString("token"), Timeout: timeout, Log: log}
+			opts := server.Options{Token: v.GetString("token"), Timeout: timeout, Log: log, Metrics: svc.Metrics}
 			if v.GetBool("kargo-verify") {
 				if opts.Promotions, err = promotionChecker(v); err != nil {
 					return err

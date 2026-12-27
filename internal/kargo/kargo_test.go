@@ -96,20 +96,22 @@ func TestCheckRejects(t *testing.T) {
 		promotion string
 		now       time.Time
 		want      string
+		reason    string
 	}{
-		"finished":         {promotion(t, "Succeeded", ""), "httpbin", name, now, "is Succeeded"},
-		"aborted":          {promotion(t, "Aborted", ""), "httpbin", name, now, "is Aborted"},
-		"unknown name":     {running, "httpbin", "test.other", now, "no promotion"},
-		"other project":    {running, "podinfo", name, now, "no promotion"},
-		"too old":          {running, "httpbin", name, now.Add(2 * time.Hour), "more than 1h0m0s"},
-		"no stage":         {noStage, "httpbin", name, now, "names no stage"},
-		"different commit": {promotion(t, "Running", other), "httpbin", name, now, "not " + commit},
+		"finished":         {promotion(t, "Succeeded", ""), "httpbin", name, now, "is Succeeded", ReasonFinished},
+		"aborted":          {promotion(t, "Aborted", ""), "httpbin", name, now, "is Aborted", ReasonFinished},
+		"unknown name":     {running, "httpbin", "test.other", now, "no promotion", ReasonNotFound},
+		"other project":    {running, "podinfo", name, now, "no promotion", ReasonNotFound},
+		"too old":          {running, "httpbin", name, now.Add(2 * time.Hour), "more than 1h0m0s", ReasonTooOld},
+		"no stage":         {noStage, "httpbin", name, now, "names no stage", ReasonNoStage},
+		"different commit": {promotion(t, "Running", other), "httpbin", name, now, "not " + commit, ReasonCommitMismatch},
 	} {
 		ch, _ := checker(t, c.obj)
 		ch.Now = func() time.Time { return c.now }
 		_, _, err := ch.Check(context.Background(), c.project, c.promotion, commit)
-		if !errors.Is(err, ErrRejected) || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: got %v, want rejected with %q", label, err, c.want)
+		var re *RejectedError
+		if !errors.Is(err, ErrRejected) || !errors.As(err, &re) || re.Reason != c.reason || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want rejected (%s) with %q", label, err, c.reason, c.want)
 		}
 	}
 }
@@ -119,7 +121,8 @@ func TestCheckAPIErrors(t *testing.T) {
 	dyn.PrependReactor("get", "promotions", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(promotions.GroupResource(), name, errors.New("rbac"))
 	})
-	if _, _, err := ch.Check(context.Background(), "httpbin", name, commit); !errors.Is(err, ErrRejected) {
+	var re *RejectedError
+	if _, _, err := ch.Check(context.Background(), "httpbin", name, commit); !errors.As(err, &re) || re.Reason != ReasonNotAllowed {
 		t.Fatalf("forbidden: got %v, want rejected", err)
 	}
 

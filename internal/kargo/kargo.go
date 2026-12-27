@@ -20,8 +20,32 @@ import (
 )
 
 // ErrRejected marks a request that does not match a running promotion. It is
-// the caller's fault, so it is never retried.
+// the caller's fault, so it is never retried. Every such error is a
+// *RejectedError.
 var ErrRejected = errors.New("rejected")
+
+// Why a request was rejected: a fixed set, safe as a metric attribute.
+const (
+	ReasonNotFound       = "promotion_not_found"
+	ReasonNotAllowed     = "project_not_allowed" // no RBAC to read the project's promotions
+	ReasonFinished       = "promotion_finished"
+	ReasonTooOld         = "promotion_too_old"
+	ReasonNoStage        = "promotion_without_stage"
+	ReasonCommitMismatch = "commit_mismatch" // the promotion pushed another commit
+)
+
+// RejectedError says why a request was rejected.
+type RejectedError struct {
+	Reason string // one of the Reason constants
+	msg    string
+}
+
+func (e *RejectedError) Error() string        { return "rejected: " + e.msg }
+func (e *RejectedError) Is(target error) bool { return target == ErrRejected }
+
+func reject(reason, format string, args ...any) error {
+	return &RejectedError{Reason: reason, msg: fmt.Sprintf(format, args...)}
+}
 
 // Defaults for Checker.App and Checker.Branch: the names the Tallyman example
 // promotion task uses.
@@ -67,9 +91,9 @@ func (c *Checker) Check(ctx context.Context, project, name, candidate string) (a
 	p, err := c.Promotions.Get(ctx, project, name)
 	switch {
 	case apierrors.IsNotFound(err):
-		return "", "", fmt.Errorf("%w: no promotion %s in project %s", ErrRejected, name, project)
+		return "", "", reject(ReasonNotFound, "no promotion %s in project %s", name, project)
 	case apierrors.IsForbidden(err):
-		return "", "", fmt.Errorf("%w: tallyman may not read promotions in project %s", ErrRejected, project)
+		return "", "", reject(ReasonNotAllowed, "tallyman may not read promotions in project %s", project)
 	case err != nil:
 		return "", "", fmt.Errorf("read promotion %s/%s: %w", project, name, err)
 	}
@@ -77,7 +101,7 @@ func (c *Checker) Check(ctx context.Context, project, name, candidate string) (a
 	switch p.Status.Phase {
 	case "", kargoapi.PromotionPhasePending, kargoapi.PromotionPhaseRunning:
 	default:
-		return "", "", fmt.Errorf("%w: promotion %s is %s", ErrRejected, name, p.Status.Phase)
+		return "", "", reject(ReasonFinished, "promotion %s is %s", name, p.Status.Phase)
 	}
 	if c.MaxAge > 0 {
 		started := p.CreationTimestamp.Time
@@ -89,12 +113,12 @@ func (c *Checker) Check(ctx context.Context, project, name, candidate string) (a
 			now = c.Now
 		}
 		if age := now().Sub(started); age > c.MaxAge {
-			return "", "", fmt.Errorf("%w: promotion %s started %s ago, more than %s", ErrRejected, name, age.Round(time.Second), c.MaxAge)
+			return "", "", reject(ReasonTooOld, "promotion %s started %s ago, more than %s", name, age.Round(time.Second), c.MaxAge)
 		}
 	}
 	stage := p.Spec.Stage
 	if stage == "" {
-		return "", "", fmt.Errorf("%w: promotion %s names no stage", ErrRejected, name)
+		return "", "", reject(ReasonNoStage, "promotion %s names no stage", name)
 	}
 
 	r := strings.NewReplacer("{project}", project, "{stage}", stage, "{promotion}", name)
@@ -103,7 +127,7 @@ func (c *Checker) Check(ctx context.Context, project, name, candidate string) (a
 	// Kargo may not have written the push step's output yet, so it is not
 	// required; when it is there, it must name the same commit.
 	if got, ok := pushedCommit(p, branch); ok && got != candidate {
-		return "", "", fmt.Errorf("%w: promotion %s pushed %s to %s, not %s", ErrRejected, name, got, branch, candidate)
+		return "", "", reject(ReasonCommitMismatch, "promotion %s pushed %s to %s, not %s", name, got, branch, candidate)
 	}
 	return app, branch, nil
 }
