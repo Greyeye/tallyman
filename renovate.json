@@ -72,9 +72,9 @@
       ]
     },
     {
-      "description": "grpc-gateway v1 comes from Argo CD's generated gateway code and has no fixed v1 release. The v2 'fix' is a different module path, which breaks go.mod; only an Argo CD release can drop v1.",
+      "description": "Only direct Go modules. Renovate skips indirect ones by default, but its security fixes do not, and an indirect bump can fight what the direct dependency pins (#12). Vulnerable indirect modules show up as Trivy and govulncheck alerts instead.",
       "matchManagers": ["gomod"],
-      "matchPackageNames": ["github.com/grpc-ecosystem/grpc-gateway"],
+      "matchDepTypes": ["indirect"],
       "enabled": false
     },
     {
