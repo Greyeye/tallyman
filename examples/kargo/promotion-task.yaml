@@ -1,17 +1,21 @@
-# DRAFT, untested against Kargo 1.12.10. Fix syntax in PoC step 5.
+# A PromotionTask gated by Tallyman, for a Kargo project whose Argo CD apps are
+# named <project>-<stage>. The new chart version goes to a candidate branch;
+# Tallyman compares what Argo CD renders for it with main. On "pass" the commit
+# goes to main; on "review" Kargo opens a PR and waits for it to be merged.
+#
+# The request names the promotion, for Tallyman's --kargo-verify check. The
+# candidate branch must match --kargo-branch (default
+# candidate/{project}-{stage}/{promotion}).
 apiVersion: kargo.akuity.io/v1alpha1
 kind: PromotionTask
 metadata:
   name: validated-promote
 spec:
   vars:
-    - name: repoURL
-    - name: app            # Argo CD app name
-    - name: path           # e.g. workloads/podinfo/envs/test
+    - name: repoURL        # the GitOps repo
     - name: chartRepo
     - name: chartName
-    - name: tallyman
-      value: http://tallyman.tallyman.svc
+    - name: tallyman       # e.g. https://tallyman.tallyman.svc
   steps:
     - uses: git-clone
       config:
@@ -19,51 +23,65 @@ spec:
         checkout: [{branch: main, path: ./src}]
     - uses: helm-update-chart
       config:
-        path: ./src/${{ vars.path }}
+        path: ./src/workloads/${{ ctx.project }}/envs/${{ ctx.stage }}
         charts:
           - repository: ${{ vars.chartRepo }}
             name: ${{ vars.chartName }}
             version: ${{ chartFrom(vars.chartRepo, vars.chartName).Version }}
     - uses: git-commit
-      as: commit
       config:
         path: ./src
-        message: "promote ${{ vars.chartName }} to ${{ chartFrom(vars.chartRepo, vars.chartName).Version }}"
+        message: "Promote ${{ ctx.project }} ${{ ctx.stage }} to ${{ chartFrom(vars.chartRepo, vars.chartName).Version }}"
     - uses: git-push
-      as: push-candidate
+      as: candidate
       config:
         path: ./src
-        targetBranch: candidate/${{ vars.app }}/${{ ctx.promotion }}
+        targetBranch: candidate/${{ ctx.project }}-${{ ctx.stage }}/${{ ctx.promotion }}
     - uses: http
       as: validate
-      retry: {errorThreshold: 3}
+      # 502 means Tallyman could not validate (Argo CD or git down): retried,
+      # never read as a verdict.
+      retry: {timeout: 10m, errorThreshold: 3}
       config:
         method: POST
         url: ${{ vars.tallyman }}/validate
-        timeout: 90s
+        timeout: 2m
         headers:
           - {name: X-Tallyman-Token, value: "${{ secret('tallyman').token }}"}
           - {name: Content-Type, value: application/json}
-        body: '{"app":"${{ vars.app }}","candidate":"${{ outputs.commit.commit }}"}'
-        # No failureExpression: errors must be retried, not treated as a verdict.
+        body: |
+          ${{ quote({
+            "project": ctx.project,
+            "promotion": ctx.promotion,
+            "app": ctx.project + "-" + ctx.stage,
+            "candidate": task.outputs.candidate.commit
+          }) }}
+        successExpression: response.status == 200
+        # A bad token, a bad request or a refused one will not fix itself.
+        failureExpression: response.status == 400 || response.status == 401 || response.status == 403
         outputs:
           - {name: result, fromExpression: response.body.result}
-          - {name: summary, fromExpression: "string(response.body.reasons)"}
+          - {name: reasons, fromExpression: response.body.reasons}
+          - {name: markdown, fromExpression: response.body.markdown}
     - uses: git-push
-      if: ${{ outputs.validate.result == 'pass' }}
-      config: {path: ./src, targetBranch: main}
+      if: ${{ success() && task.outputs.validate?.result == 'pass' }}
+      config: {path: ./src}
     - uses: git-open-pr
       as: open-pr
-      if: ${{ outputs.validate.result == 'review' }}
+      if: ${{ success() && task.outputs.validate?.result == 'review' }}
       config:
         repoURL: ${{ vars.repoURL }}
-        sourceBranch: candidate/${{ vars.app }}/${{ ctx.promotion }}
+        sourceBranch: ${{ task.outputs.candidate.branch }}
         targetBranch: main
-        title: "Review promotion of ${{ vars.chartName }}"
-        description: "Tallyman flagged this promotion: ${{ outputs.validate.summary }}"
+        title: "Review: promote ${{ ctx.project }} ${{ ctx.stage }} to ${{ chartFrom(vars.chartRepo, vars.chartName).Version }}"
+        description: ${{ task.outputs.validate.markdown }}
     - uses: git-wait-for-pr
-      if: ${{ outputs.validate.result == 'review' }}
-      retry: {timeout: 72h}
+      if: ${{ success() && task.outputs.validate?.result == 'review' }}
+      retry: {timeout: 72h, errorThreshold: 5}
       config:
         repoURL: ${{ vars.repoURL }}
-        prNumber: ${{ outputs['open-pr'].pr.id }}
+        prNumber: ${{ task.outputs['open-pr'].pr.id }}
+    - uses: argocd-update
+      config:
+        apps:
+          - name: ${{ ctx.project }}-${{ ctx.stage }}

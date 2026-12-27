@@ -19,7 +19,7 @@ func TestInstrumentedRecordsRouteAndStatus(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	h := Instrumented(Handler(fake{res: &validate.Response{Result: "pass"}}, "tok", time.Second, log), mp)
+	h := Instrumented(Handler(fake{res: &validate.Response{Result: "pass"}}, Options{Token: "tok", Timeout: time.Second, Log: log}), mp)
 
 	srv := httptest.NewServer(h)
 	defer srv.Close()

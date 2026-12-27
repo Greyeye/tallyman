@@ -23,7 +23,7 @@ func TestLiveFetch(t *testing.T) {
 	defer cancel()
 
 	// First sync with a placeholder to learn HEAD, then use it as the candidate.
-	_, err := r.Sync(ctx, "0000000000000000000000000000000000000000")
+	_, err := r.Sync(ctx, "0000000000000000000000000000000000000000", "")
 	if err == nil {
 		t.Fatal("placeholder candidate should not exist")
 	}
@@ -31,7 +31,7 @@ func TestLiveFetch(t *testing.T) {
 	if herr != nil {
 		t.Fatalf("fetch failed (%v), then: %v", err, herr)
 	}
-	s, err := r.Sync(ctx, head.String())
+	s, err := r.Sync(ctx, head.String(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

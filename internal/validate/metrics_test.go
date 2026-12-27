@@ -134,7 +134,7 @@ func TestMetricsForFailure(t *testing.T) {
 	o, base := setup(t, formatcfg.SHA1)
 	s := service(t, o)
 	reader := metered(t, s)
-	if _, err := s.Run(context.Background(), "app-test", strings.Repeat("a", len(base.String()))); err == nil {
+	if _, err := s.Run(context.Background(), Request{App: "app-test", Candidate: strings.Repeat("a", len(base.String()))}); err == nil {
 		t.Fatal("want error")
 	}
 	got := collect(t, reader)
