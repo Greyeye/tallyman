@@ -1,0 +1,80 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":semanticCommits"
+  ],
+  "schedule": ["* 0-5 * * 1"],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["security"]
+  },
+  "postUpdateOptions": ["gomodTidy"],
+  "labels": ["dependencies"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Tool versions in workflows, marked with a '# renovate:' comment",
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s+\\w+: \"?(?<currentValue>[^\"\\s]+)\"?"
+      ],
+      "extractVersionTemplate": "{{#if extractVersion}}{{{extractVersion}}}{{else}}^(?<version>.+)${{/if}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Changes to what ships (Go modules, the image) are fix(deps), so release-please cuts a release",
+      "matchManagers": ["gomod", "dockerfile"],
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "CI-only updates do not need a release",
+      "matchManagers": ["github-actions", "custom.regex"],
+      "semanticCommitType": "chore",
+      "semanticCommitScope": "ci"
+    },
+    {
+      "description": "One weekly PR for non-major Go module updates",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "go modules"
+    },
+    {
+      "description": "One weekly PR for actions and CI tools",
+      "matchManagers": ["github-actions", "custom.regex"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "ci tools"
+    },
+    {
+      "description": "The replace block is copied from Argo CD's go.mod and moves only with it",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["replace"],
+      "enabled": false
+    },
+    {
+      "description": "go.mod's go line is the minimum version; the builder image tracks the patch",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["golang", "toolchain"],
+      "enabled": false
+    },
+    {
+      "description": "Argo CD gets its own PR: its replace block must be re-copied by hand",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/argoproj/argo-cd/**", "github.com/argoproj/gitops-engine/**"],
+      "groupName": "argo-cd",
+      "prBodyNotes": [
+        "⚠️ Before merging, copy the `replace` block from Argo CD's `go.mod` at the new tag into ours, then run `go mod tidy`. Renovate does not update the replaces."
+      ]
+    },
+    {
+      "description": "The chart's own image tag follows appVersion, set by the release",
+      "matchPackageNames": ["ghcr.io/greyeye/tallyman"],
+      "enabled": false
+    }
+  ]
+}
