@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.2](https://github.com/Greyeye/tallyman/compare/v0.5.1...v0.5.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** update module google.golang.org/grpc to v1.86.0 ([2768bc5](https://github.com/Greyeye/tallyman/commit/2768bc5a9a9a2dabd4218c366b9ecffb90e26d58788184c81fcee4019b53aced))
+* **deps:** update module google.golang.org/grpc to v1.86.0 ([c904ab2](https://github.com/Greyeye/tallyman/commit/c904ab230b6b4234df1951fcd2ff92ab91802381e03791fbb877aff0be667d28))
+
 ## [0.5.1](https://github.com/Greyeye/tallyman/compare/v0.5.0...v0.5.1) (2026-12-27)
 
 
