@@ -7,9 +7,16 @@ name: release
 on:
   push:
     branches: [main]
+  # Re-run the SBOM job for an existing release.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to generate SBOMs for (e.g. v0.5.1)
+        required: true
 
 jobs:
   release-please:
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -99,3 +106,67 @@ jobs:
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm push "tallyman-${version}.tgz" "oci://ghcr.io/${owner}/charts"
           gh release upload "$TAG" "tallyman-${version}.tgz" --repo "$GITHUB_REPOSITORY" --clobber
+
+  # An SBOM of the image as published, per platform: unlike the source SBOM
+  # from the security workflow, it includes the base image and the Go build.
+  # Both are attached to the release, and the amd64 one is attested to the
+  # image in ghcr.io (check with: gh attestation verify
+  # oci://ghcr.io/greyeye/tallyman:<tag> -R Greyeye/tallyman
+  # --predicate-type https://cyclonedx.org/bom).
+  sbom:
+    needs: [release-please, image]
+    if: >-
+      ${{ !cancelled() && (needs.image.result == 'success' ||
+      (github.event_name == 'workflow_dispatch' && inputs.tag != '')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # to attach the SBOMs to the release
+      packages: write        # to read the image and push the attestation
+      id-token: write        # to sign the attestation
+      attestations: write
+      artifact-metadata: write
+    env:
+      TAG: ${{ inputs.tag || needs.release-please.outputs.tag_name }}
+      # renovate: datasource=github-releases depName=aquasecurity/trivy extractVersion=^v(?<version>.+)$
+      TRIVY_VERSION: 0.77.0
+    steps:
+      # See security.yaml: trivy's action is not used, and the download is
+      # checked against GitHub's attestation for the immutable release.
+      - name: Install trivy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tgz="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          gh release download "v${TRIVY_VERSION}" -R aquasecurity/trivy -p "$tgz" -D "$RUNNER_TEMP"
+          gh release verify-asset "v${TRIVY_VERSION}" "$RUNNER_TEMP/$tgz" -R aquasecurity/trivy
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/$tgz" -C "$RUNNER_TEMP/trivy" trivy
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Generate the SBOMs
+        id: sbom
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          digest="$(docker buildx imagetools inspect "${image}:${TAG}" --format '{{json .Manifest}}' | jq -r .digest)"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "${image}:${TAG} is ${digest}"
+          for arch in amd64 arm64; do
+            trivy image --quiet --platform "linux/$arch" --format cyclonedx \
+              --output "tallyman-${TAG}-linux-${arch}.cdx.json" "${image}@${digest}"
+          done
+          ls -l ./*.cdx.json
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" ./*.cdx.json --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.sbom.outputs.image }}
+          subject-digest: ${{ steps.sbom.outputs.digest }}
+          sbom-path: tallyman-${{ env.TAG }}-linux-amd64.cdx.json
+          push-to-registry: true
