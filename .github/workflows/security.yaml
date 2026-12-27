@@ -56,13 +56,16 @@ jobs:
         run: golangci-lint run --output.text.path=stdout --output.sarif.path=golangci-lint.sarif ./...
       # The SARIF format always exits 0: findings show up as alerts, not as a
       # failed build. Some have no fixed version yet (e.g. in k8s.io/kubernetes).
-      # govulncheck can repeat a call stack in one result, which code scanning
-      # rejects as invalid SARIF, so duplicates are dropped.
+      # Code scanning rejects govulncheck's SARIF as is: a result can repeat a
+      # call stack, and the Argo CD client gives some results thousands of call
+      # paths (over the 10000 steps allowed). Keep 50 distinct paths per result.
       - name: govulncheck
         if: ${{ !cancelled() }}
         run: |
           govulncheck -format sarif ./... > govulncheck.raw.sarif
-          jq '.runs[].results[] |= (if .stacks then .stacks |= unique else . end)' \
+          jq '.runs[].results[] |= (
+                (if .stacks then .stacks |= (unique | .[:50]) else . end)
+              | (if .codeFlows then .codeFlows |= .[:50] else . end))' \
             govulncheck.raw.sarif > govulncheck.sarif
       - name: Upload golangci-lint SARIF
         if: ${{ !cancelled() && hashFiles('golangci-lint.sarif') != '' }}
