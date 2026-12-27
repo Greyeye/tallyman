@@ -45,10 +45,10 @@
       "groupName": "go modules"
     },
     {
-      "description": "One weekly PR for actions and CI tools",
+      "description": "One weekly PR for actions and CI tools, major versions included: they only touch CI, and the PR's own checks exercise most of them (release.yaml only runs on a release)",
       "matchManagers": ["github-actions", "custom.regex"],
-      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
-      "groupName": "ci tools"
+      "groupName": "ci tools",
+      "separateMajorMinor": false
     },
     {
       "description": "The replace block is copied from Argo CD's go.mod and moves only with it",

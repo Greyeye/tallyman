@@ -149,7 +149,7 @@ Run the linter locally with `golangci-lint run ./...`.
 
 Renovate (`renovate.json`) opens PRs on Monday mornings (UTC), for releases at least 7 days old. Security
 fixes come straight away. Go module and base-image updates are committed as `fix(deps):`, so merging them
-cuts a release. Updates to actions and CI tools are `chore(ci):`. Only direct Go modules are updated,
+cuts a release. Updates to actions and CI tools, major versions included, come as one `chore(ci):` PR. Only direct Go modules are updated,
 security fixes included; vulnerable indirect modules show up in code scanning and are bumped by hand. Argo CD updates get their own PR: copy
 the `replace` block from Argo CD's `go.mod` at the new tag before merging, because Renovate leaves the
 replaces alone.
