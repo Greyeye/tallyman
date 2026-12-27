@@ -34,7 +34,8 @@ type Repo struct {
 type Snapshot struct {
 	Head      string // commit of Branch
 	Candidate string
-	// CandidateOnHead is true when the candidate's only parent is Head.
+	// CandidateOnHead is true when the candidate's only parent is Head, or
+	// the candidate is Head itself (a promotion that changed nothing).
 	CandidateOnHead bool
 	repo            *gogit.Repository
 }
@@ -132,7 +133,8 @@ func (r *Repo) Sync(ctx context.Context, candidate, onBranch string) (*Snapshot,
 		return nil, fmt.Errorf("candidate %s not found after fetch (is it on a candidate/* branch?): %w", candidate, err)
 	}
 	s := &Snapshot{Head: head.String(), Candidate: cand.Hash.String(), repo: r.repo}
-	s.CandidateOnHead = len(cand.ParentHashes) == 1 && cand.ParentHashes[0].Equal(*head)
+	s.CandidateOnHead = cand.Hash.Equal(*head) ||
+		(len(cand.ParentHashes) == 1 && cand.ParentHashes[0].Equal(*head))
 	return s, nil
 }
 

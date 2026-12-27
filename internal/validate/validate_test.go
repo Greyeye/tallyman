@@ -225,6 +225,24 @@ func TestMainMovedNeedsReview(t *testing.T) {
 	})
 }
 
+// Promoting what main already has makes no commit: the candidate is main's
+// HEAD. Nothing changes, so it passes; main has not moved.
+func TestCandidateIsMainPasses(t *testing.T) {
+	eachFormat(t, func(t *testing.T, of formatcfg.ObjectFormat) {
+		o, base := setup(t, of)
+		o.branch("candidate/app/p6", base)
+		o.checkout("main")
+
+		r, err := service(t, o).Run(context.Background(), Request{App: "app-test", Candidate: base.String(), Branch: "candidate/app/p6"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Result != "pass" || len(r.Reasons) != 0 {
+			t.Fatalf("want pass with no reasons: %+v", r)
+		}
+	})
+}
+
 func TestSecretsExcludedAndLeaksRedacted(t *testing.T) {
 	eachFormat(t, func(t *testing.T, of formatcfg.ObjectFormat) {
 		o, _ := setup(t, of)
